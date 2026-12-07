@@ -157,7 +157,7 @@ if rows:
 
 st.subheader("4. Attendance table")
 if rows:
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
     present = sum(1 for r in rows if r["status"] == "Present")
     late = sum(1 for r in rows if r["status"] == "Late")
     absent = sum(1 for r in rows if r["status"] == "Absent")

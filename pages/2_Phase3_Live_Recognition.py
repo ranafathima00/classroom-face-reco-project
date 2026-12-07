@@ -68,7 +68,7 @@ if mode == "Browser camera snapshot":
                     for r in results
                 ],
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
             )
 
 else:
@@ -118,7 +118,7 @@ else:
 
                 if seen:
                     table_slot.dataframe(
-                        list(seen.values()), hide_index=True, use_container_width=True
+                        list(seen.values()), hide_index=True, width="stretch"
                     )
                 else:
                     table_slot.warning("No faces detected in this frame.")

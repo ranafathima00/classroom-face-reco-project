@@ -30,7 +30,7 @@ st.caption("View entry/exit/return/away details, export CSV, and apply manual co
 overall = get_overall_summary()
 if overall:
     st.subheader("Overall attendance (all sessions)")
-    st.dataframe(overall, hide_index=True, use_container_width=True)
+    st.dataframe(overall, hide_index=True, width="stretch")
     st.download_button(
         "Download overall summary CSV",
         data=to_csv(overall),
@@ -68,7 +68,7 @@ if search.strip():
 if not view:
     st.warning("No students match your search.")
 else:
-    st.dataframe(view, hide_index=True, use_container_width=True)
+    st.dataframe(view, hide_index=True, width="stretch")
 
     total = len(view)
     present = sum(1 for r in view if r["status"] == "Present")

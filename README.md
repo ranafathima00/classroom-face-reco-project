@@ -226,10 +226,27 @@ students must be re-registered before recognition can work for them.
 
 ### Tuning
 
-`LBPH_CONFIDENCE_MAX` is in `config.py` (default `90.0`).
+`LBPH_CONFIDENCE_MAX` (default `70.0`) and `LBPH_MARGIN` (default `15.0`) are in
+`config.py`. Rebuild the model after changing them.
 
-- Lower it (e.g. `70`) if strangers are wrongly matched.
-- Raise it (e.g. `110`) if real students show as Unknown too often.
+- Lower `LBPH_CONFIDENCE_MAX` (e.g. `60`) if strangers are wrongly matched.
+- Raise it (e.g. `80`) if real students show as Unknown too often.
+- `LBPH_MARGIN` protects against wrong names: if the best student and the
+  second-best student are within this distance, the face is shown as
+  **Unknown** instead of guessing. Raise it (e.g. `25`) to be safer.
+
+Training now uses data augmentation: every registration photo becomes four
+samples (normal, mirrored, brighter, darker), which makes recognition more
+tolerant of lighting and head angle.
+
+### Check model health
+
+```powershell
+.\.venv\Scripts\python.exe check_model.py
+```
+
+This prints the predicted name and confidence for every saved registration
+photo. Wrong rows show which students are confused with each other.
 
 ### Self-check result
 
@@ -251,6 +268,7 @@ confidence `43.2`.
 | `face-recognition / dlib error` | Expected on this Python 3.13 setup. We use OpenCV LBPH instead. Do not install dlib unless Visual C++ is available. |
 | `LBPH is not available` | You installed `opencv-python`. Run `pip uninstall -y opencv-python` then `pip install opencv-contrib-python`. |
 | Students skipped while training | Their photo files were deleted. Re-register those students. |
+| Wrong name shown for a face | Rebuild the model, lower `LBPH_CONFIDENCE_MAX`, raise `LBPH_MARGIN`, and register 10 photos per student (front, slight left, slight right, glasses on/off). Run `check_model.py` to see confusion. |
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
 
 ---

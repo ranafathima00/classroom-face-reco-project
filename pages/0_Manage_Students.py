@@ -22,7 +22,7 @@ if not rows:
     st.warning("No students registered yet.")
     st.stop()
 
-st.dataframe(rows, hide_index=True, use_container_width=True)
+st.dataframe(rows, hide_index=True, width="stretch")
 
 st.subheader("Delete a student")
 options = {

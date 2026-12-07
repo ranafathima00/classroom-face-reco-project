@@ -25,6 +25,11 @@ LABELS_PATH = DATA_DIR / "lbph_labels.json"
 # Anything above this is labelled Unknown. Lower the number to be stricter.
 LBPH_CONFIDENCE_MAX = 70.0
 
+# Wrong-name protection: the best student must beat the second-best student by
+# at least this much confidence. If two students look equally close, the face
+# is shown as "Unknown" instead of guessing a name. Raise to be stricter.
+LBPH_MARGIN = 15.0
+
 
 # ---------------------------------------------------------------------------
 # Webcam / registration defaults

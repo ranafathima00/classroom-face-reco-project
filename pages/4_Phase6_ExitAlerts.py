@@ -157,6 +157,6 @@ if run:
 st.subheader("Attendance table")
 rows = [dict(r) for r in list_session_attendance(active["id"])]
 if rows:
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
 else:
     st.warning("No students found for this class.")

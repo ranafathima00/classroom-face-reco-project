@@ -18,6 +18,7 @@ import numpy as np
 
 from config import (
     LBPH_CONFIDENCE_MAX,
+    LBPH_MARGIN,
     LABELS_PATH,
     MODEL_PATH,
     absolute_from_relative,
@@ -61,6 +62,20 @@ def _prepare_gray(image) -> np.ndarray:
     return cv2.equalizeHist(gray)
 
 
+def _augment(gray: np.ndarray):
+    """Make the model more tolerant of pose and light changes.
+
+    One registration photo becomes four slightly different training samples:
+    normal, mirrored, a little brighter, and a little darker.
+    """
+    return [
+        gray,
+        cv2.flip(gray, 1),
+        cv2.convertScaleAbs(gray, alpha=1.15, beta=10),
+        cv2.convertScaleAbs(gray, alpha=0.85, beta=-10),
+    ]
+
+
 def model_status() -> tuple[bool, str]:
     if not MODEL_PATH.exists() or not LABELS_PATH.exists():
         return False, "Model not trained yet. Click 'Build / refresh model'."
@@ -93,6 +108,7 @@ def train_model() -> dict:
     labels = []
     usable_student_ids = set()
     missing = []
+    photo_count = 0
 
     for row in rows:
         path = absolute_from_relative(row["file_path"])
@@ -105,8 +121,11 @@ def train_model() -> dict:
             missing.append(f"{row['roll_number']}: unreadable {path.name}")
             continue
 
-        images.append(_prepare_gray(image))
-        labels.append(row["id"])
+        prepared = _prepare_gray(image)
+        for variant in _augment(prepared):
+            images.append(variant)
+            labels.append(row["id"])
+        photo_count += 1
         usable_student_ids.add(row["id"])
 
     if not images:
@@ -148,6 +167,7 @@ def train_model() -> dict:
 
     return {
         "trained_images": len(images),
+        "photos": photo_count,
         "students": len(labels_meta),
         "missing": missing,
     }
@@ -179,25 +199,86 @@ def _load_model_and_meta():
     return model, meta
 
 
+_STUDENT_MODELS = {"mtime": None, "models": None}
+
+
+def _load_student_models():
+    """One model per student, used to compare the best and second-best match.
+
+    If two students match a face almost equally well, we show "Unknown"
+    instead of confidently showing the wrong name.
+    """
+    _, meta = _load_model_and_meta()
+    mtime = (MODEL_PATH.stat().st_mtime_ns, LABELS_PATH.stat().st_mtime_ns)
+    if _STUDENT_MODELS["mtime"] == mtime and _STUDENT_MODELS["models"] is not None:
+        return _STUDENT_MODELS["models"]
+
+    labels = meta.get("labels", {})
+    models = {}
+    with db_connection() as conn:
+        for student_id in labels:
+            rows = conn.execute(
+                "SELECT file_path FROM face_images WHERE student_id = ?",
+                (int(student_id),),
+            ).fetchall()
+
+            samples = []
+            for row in rows:
+                path = absolute_from_relative(row["file_path"])
+                image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+                if image is None:
+                    continue
+                samples.extend(_augment(_prepare_gray(image)))
+
+            if not samples:
+                continue
+
+            model = cv2.face.LBPHFaceRecognizer_create()
+            model.train(samples, np.zeros(len(samples), dtype=np.int32))
+            models[int(student_id)] = model
+
+    _STUDENT_MODELS.update({"mtime": mtime, "models": models})
+    return models
+
+
 def recognize_frame(frame):
     """Recognise all faces in one BGR frame.
 
     Returns a list of result dicts:
-      known, name, roll_number, class_name, confidence, bbox
+      known, ambiguous, name, roll_number, class_name, confidence, bbox
     """
     model, meta = _load_model_and_meta()
-    threshold = float(meta.get("threshold", LBPH_CONFIDENCE_MAX))
+    student_models = _load_student_models()
+    threshold = float(LBPH_CONFIDENCE_MAX)
+    margin = float(LBPH_MARGIN)
     labels = meta.get("labels", {})
 
     results = []
     for crop, bbox in get_detector().detect_faces(frame):
-        label, confidence = model.predict(_prepare_gray(crop))
+        prepared = _prepare_gray(crop)
+        label, confidence = model.predict(prepared)
         student = labels.get(str(label))
+        ambiguous = False
 
-        if student is None or confidence > threshold:
+        # Compare every student's own model and reject near-ties.
+        if student_models:
+            scores = sorted(
+                (float(m.predict(prepared)[1]), student_id)
+                for student_id, m in student_models.items()
+            )
+            best_confidence, best_id = scores[0]
+            confidence = best_confidence
+            student = labels.get(str(best_id))
+            if len(scores) > 1 and (scores[1][0] - best_confidence) < margin:
+                ambiguous = True
+
+        known = student is not None and confidence <= threshold and not ambiguous
+
+        if not known:
             results.append(
                 {
                     "known": False,
+                    "ambiguous": ambiguous,
                     "label": "Unknown",
                     "name": "Unknown",
                     "roll_number": "-",
@@ -210,6 +291,7 @@ def recognize_frame(frame):
             results.append(
                 {
                     "known": True,
+                    "ambiguous": False,
                     "label": student["name"],
                     "name": student["name"],
                     "roll_number": student["roll_number"],
@@ -229,7 +311,7 @@ def draw_results(frame, results):
     for result in results:
         x1, y1, x2, y2 = result["bbox"]
         colour = (0, 220, 0) if result["known"] else (0, 0, 255)
-        text = f"{result['label']} ({result['confidence']:.0f})"
+        text = f"{result['label']} ({result['confidence']:.0f}{'?' if result.get('ambiguous') else ''})"
 
         cv2.rectangle(display, (x1, y1), (x2, y2), colour, 2)
         cv2.rectangle(display, (x1, y1 - 30), (x2, y1), colour, cv2.FILLED)
