@@ -31,7 +31,7 @@ def project_dir() -> Path:
 
 
 BASE = project_dir()
-STREAMLIT_EXE = BASE / ".venv" / "Scripts" / "streamlit.exe"
+PYTHON_EXE = BASE / ".venv" / "Scripts" / "python.exe"
 APP_FILE = BASE / "app_streamlit.py"
 
 
@@ -49,9 +49,9 @@ def start_streamlit():
     if port_is_open():
         return None, True
 
-    if not STREAMLIT_EXE.exists():
+    if not PYTHON_EXE.exists():
         raise FileNotFoundError(
-            f"Virtual environment not found:\n{STREAMLIT_EXE}\n\n"
+            f"Virtual environment not found:\n{PYTHON_EXE}\n\n"
             "Run: python -m venv .venv  then  pip install -r requirements.txt"
         )
 
@@ -60,7 +60,9 @@ def start_streamlit():
 
     process = subprocess.Popen(
         [
-            str(STREAMLIT_EXE),
+            str(PYTHON_EXE),
+            "-m",
+            "streamlit",
             "run",
             str(APP_FILE),
             "--server.address", HOST,

@@ -323,6 +323,8 @@ error. Open the Teacher Dashboard to read and clear them.
 | Students skipped while training | Their photo files were deleted. Re-register those students. |
 | Wrong name shown for a face | Rebuild the model, lower `LBPH_CONFIDENCE_MAX`, raise `LBPH_MARGIN`, and register 10 photos per student (front, slight left, slight right, glasses on/off). Run `check_model.py` to see confusion. |
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
+| Login says wrong username/password | Open `http://127.0.0.1:8501` (not `localhost`), use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
+| Login page keeps coming back | You are probably on an old tab/server. Close the tab, stop extra Python windows, then run `RUN_BROWSER.bat` again. |
 
 ---
 

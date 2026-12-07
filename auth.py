@@ -15,15 +15,25 @@ from database import authenticate, ensure_default_admin, init_db
 
 def _login_screen() -> None:
     st.title("Classroom Attendance - Login")
-    st.caption("First run account: **admin / admin123** (change it after logging in).")
+    st.caption(
+        "Open **http://127.0.0.1:8501** (not `localhost`). "
+        "First run account: **admin / admin123**. "
+        "If the page looks stale, press **Ctrl+F5**."
+    )
     with st.form("login_form"):
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
         submitted = st.form_submit_button("Sign in")
     if submitted:
+        if not username.strip() or not password.strip():
+            st.warning("Enter both username and password.")
+            return
         user = authenticate(username, password)
         if user is None:
-            st.error("Wrong username or password.")
+            st.error(
+                "Wrong username or password. Use **admin / admin123**, "
+                "or run `reset_login.py` in the project folder to reset it."
+            )
         else:
             st.session_state.user = user
             st.rerun()

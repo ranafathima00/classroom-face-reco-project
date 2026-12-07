@@ -856,9 +856,41 @@ def authenticate(username: str, password: str):
         row = conn.execute(
             "SELECT * FROM users WHERE username = ?", ((username or "").strip(),)
         ).fetchone()
-    if row is None or not _check_password(password, row["password_hash"]):
+    # Trim invisible spaces from the password (common with copy/paste/autofill).
+    if row is None or not _check_password((password or "").strip(), row["password_hash"]):
         return None
     return {"id": row["id"], "username": row["username"], "role": row["role"]}
+
+
+def reset_password(username: str, new_password: str, role: str = "admin") -> str:
+    """Reset an account password, or create the account if it does not exist.
+
+    Used by reset_login.py when the local admin password is lost.
+    Returns "updated" or "created".
+    """
+    username = (username or "").strip()
+    if not username:
+        raise ValueError("Username is required.")
+    if len((new_password or "").strip()) < 4:
+        raise ValueError("Password needs at least 4 characters.")
+    if role not in ("admin", "teacher"):
+        raise ValueError("Role must be 'admin' or 'teacher'.")
+
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM users WHERE username = ?", (username,)
+        ).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                (username, _hash_password(new_password.strip()), role),
+            )
+            return "created"
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (_hash_password(new_password.strip()), row["id"]),
+        )
+        return "updated"
 
 
 def create_user(username: str, password: str, role: str = "teacher") -> int:

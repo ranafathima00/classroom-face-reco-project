@@ -4,7 +4,7 @@ Run:
     streamlit run app_streamlit.py
 
 Then open:
-    http://localhost:8501
+    http://127.0.0.1:8501
 
 Two camera sources are supported:
 1. Browser camera - uses st.camera_input and browser permission.
