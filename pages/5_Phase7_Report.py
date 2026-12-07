@@ -15,6 +15,7 @@ from database import (
     list_session_events,
     list_sessions,
 )
+from reports_excel import session_xlsx, table_xlsx
 from reports_pdf import session_pdf, summary_pdf
 
 
@@ -50,6 +51,12 @@ if overall:
         file_name="attendance_overall_summary.pdf",
         mime="application/pdf",
     )
+    st.download_button(
+        "Download overall summary Excel",
+        data=table_xlsx("Overall Attendance", overall),
+        file_name="attendance_overall_summary.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
     st.divider()
 
 # ---------------------------------------------------------------------------
@@ -81,14 +88,31 @@ if st.button("Finalize session now (mark missing students as Left Early)"):
         st.info("No missing students to mark.")
     st.rerun()
 
-search = st.text_input("Search by name or roll number", "")
+f1, f2 = st.columns(2)
+search = f1.text_input("Search by name, roll number or student ID", "")
+status_filter = f2.selectbox(
+    "Status filter",
+    ["All", "Present", "Late", "Absent", "Left Early"],
+)
+
 view = report
 if search.strip():
     q = search.strip().lower()
-    view = [r for r in report if q in r["name"].lower() or q in r["roll_number"].lower()]
+    view = [
+        r
+        for r in report
+        if q in r["name"].lower()
+        or q in r["roll_number"].lower()
+        or q in str(r.get("student_code") or "").lower()
+    ]
+if status_filter != "All":
+    if status_filter == "Left Early":
+        view = [r for r in view if r["left_early"]]
+    else:
+        view = [r for r in view if r["base_status"] == status_filter]
 
 if not view:
-    st.warning("No students match your search.")
+    st.warning("No students match your search or status filter.")
 else:
     st.dataframe(view, hide_index=True, width="stretch")
 
@@ -118,6 +142,41 @@ else:
         file_name=f"attendance_session_{session_id}.pdf",
         mime="application/pdf",
     )
+    st.download_button(
+        "Download Excel report",
+        data=session_xlsx(selected_session, view),
+        file_name=f"attendance_session_{session_id}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+    present_list = [r for r in report if r["base_status"] in ("Present", "Late")]
+    absent_list = [r for r in report if r["base_status"] == "Absent"]
+    st.subheader("Present and absent lists")
+    present_tab, absent_tab = st.tabs(
+        [f"Present ({len(present_list)})", f"Absent ({len(absent_list)})"]
+    )
+    with present_tab:
+        if present_list:
+            st.dataframe(present_list, hide_index=True, width="stretch")
+            st.download_button(
+                "Download present list Excel",
+                data=table_xlsx("Present Students", present_list),
+                file_name=f"attendance_present_{session_id}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        else:
+            st.caption("No present students for this session.")
+    with absent_tab:
+        if absent_list:
+            st.dataframe(absent_list, hide_index=True, width="stretch")
+            st.download_button(
+                "Download absent list Excel",
+                data=table_xlsx("Absent Students", absent_list),
+                file_name=f"attendance_absent_{session_id}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        else:
+            st.caption("No absent students for this session.")
 
     # All sessions in one file.
     all_rows = []
@@ -137,6 +196,12 @@ else:
             data=to_csv(all_rows),
             file_name="attendance_all_sessions.csv",
             mime="text/csv",
+        )
+        st.download_button(
+            "Download Excel (all sessions)",
+            data=table_xlsx("All Sessions", all_rows),
+            file_name="attendance_all_sessions.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
 # ---------------------------------------------------------------------------

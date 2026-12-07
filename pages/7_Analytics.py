@@ -13,6 +13,7 @@ from database import (
     get_session_summaries,
     get_subject_summaries,
 )
+from reports_excel import table_xlsx
 from reports_pdf import summary_pdf
 
 
@@ -28,7 +29,7 @@ def download_pair(name: str, rows, title: str, subtitle: str = "") -> None:
     if not rows:
         st.caption("Nothing to export for this range.")
         return
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     c1.download_button(
         f"Download {name} CSV",
         data=to_csv(rows),
@@ -40,6 +41,12 @@ def download_pair(name: str, rows, title: str, subtitle: str = "") -> None:
         data=summary_pdf(title, rows, subtitle=subtitle),
         file_name=f"{name}.pdf",
         mime="application/pdf",
+    )
+    c3.download_button(
+        f"Download {name} Excel",
+        data=table_xlsx(title, rows),
+        file_name=f"{name}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
 

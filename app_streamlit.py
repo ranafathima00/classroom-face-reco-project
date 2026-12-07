@@ -184,6 +184,11 @@ with details_col:
         key="roll_input",
         help="Letters, numbers, '-' and '_' only.",
     )
+    student_code = st.text_input(
+        "Student ID",
+        key="student_code_input",
+        help="Optional college/university ID, e.g. 4PA24IC045. Must be unique.",
+    )
     class_name = st.text_input("Class *", key="class_input")
     guardian_name = st.text_input(
         "Guardian name",
@@ -257,6 +262,7 @@ with details_col:
                 clean_roll,
                 class_name.strip(),
                 st.session_state.captured_paths,
+                student_code=student_code,
                 guardian_name=guardian_name,
                 guardian_contact=guardian_contact,
                 student_contact=student_contact,

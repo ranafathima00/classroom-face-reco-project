@@ -157,7 +157,9 @@ Important design choices:
 
 ## 4. How registration works
 
-1. Type **Name**, **Roll number**, **Class**.
+1. Type **Name**, **Roll number**, optional **Student ID**, and **Class**.
+   The student ID (for example `4PA24IC045`) must be unique and can be edited
+   later from **Manage Students**.
 2. Choose how many photos (5-10, default 10).
 3. Click **Start camera**.
 4. Keep exactly one face in front of the camera.
@@ -287,16 +289,19 @@ New pages in the sidebar:
 - **Teacher Dashboard** - classroom occupancy (seen within 2 minutes),
   unread notifications, unknown-face alerts, recent events and quick links.
 - **Analytics** - overall, subject-wise, daily and monthly attendance with
-  date filters and CSV/PDF download.
-- **Manage Students** - admin-only delete and login-account management
-  (create/delete admin and teacher accounts).
+  date filters and CSV/Excel/PDF download.
+- **Manage Students** - admin-only edit of name, roll number, student ID and
+  class, plus delete and login-account management (create/delete admin and
+  teacher accounts).
 
 **Login:** the first run creates `admin / admin123`. All pages require login.
 Change the default password by creating a new admin account, then deleting the
 default one. Accounts are stored hashed (PBKDF2) in the `users` table.
 
-**PDF:** `reports_pdf.py` uses `reportlab`. Phase 7 offers a session PDF and
-overall-summary PDF; Analytics offers PDF for each summary table.
+**PDF/Excel:** `reports_pdf.py` uses `reportlab` and `reports_excel.py` uses
+`openpyxl`. Phase 7 offers session, present-list, absent-list and overall
+summary exports as CSV, Excel (`.xlsx`) and PDF; Analytics offers CSV, Excel
+and PDF for each summary table. Session reports include the recorded exit time.
 
 **Notifications** are written by the app on session start/end, late arrival,
 return, exit alert, left early, break, permitted exit, unknown face and camera
@@ -444,14 +449,18 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
 
 | Feature | Where |
 |---|---|
+| Student ID and roll management | Registration + Manage Students |
 | Multi-face recognition | Phase 3 / Phase 4 |
-| Entry and exit tracking | Phase 6 + Phase 7 |
+| Entry and exit tracking | Phase 6 + Phase 7 (recorded `exit_time`) |
+| Present and absent lists | Phase 7 report tabs |
+| Attendance history | Phase 7 + Analytics |
+| Exit time recording | Phase 6 exit alert + Phase 7 report |
 | Left Early detection | Phase 6 + Phase 7 (auto + manual) |
 | Return detection | Phase 6 |
 | Late arrival detection | Phase 4 / Phase 6 |
 | Teacher dashboard | Teacher Dashboard page |
 | Attendance percentage | Phase 7 + Analytics |
-| PDF and CSV reports | Phase 7 + Analytics |
+| PDF, Excel and CSV reports | Phase 7 + Analytics |
 | Unknown face alert | Phase 3/4/6 + Dashboard |
 | Camera failure alert | Phase 3/4/6 + Dashboard |
 | Break management | Phase 6 (DB backed) |
@@ -489,9 +498,10 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
 - In Phase 6, test missing alert, return, permitted exit, break pause, and class end.
 - Leave a present student out of frame until they are marked **Left Early**; then confirm the report shows Left Early.
 - Unplug/block camera during scan: app should show camera error and must NOT mark students missing.
-- Export CSV report in Phase 7 and test manual correction.
+- Export CSV/Excel/PDF in Phase 7, check the present/absent tabs and test manual
+  correction.
 - Open the Teacher Dashboard: occupancy, notifications, unknown faces, events.
-- In Analytics, pick a date range and download the CSV and PDF.
+- In Analytics, pick a date range and download the CSV, Excel and PDF.
 - Delete a test student in Manage Students and rebuild model.
 - On Security: enable 2FA, log out, confirm the code is required, then disable
   it. Check encryption status and the audit log.

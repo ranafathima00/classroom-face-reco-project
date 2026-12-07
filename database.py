@@ -62,6 +62,7 @@ def init_db() -> None:
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 name        TEXT NOT NULL,
                 roll_number TEXT NOT NULL UNIQUE,
+                student_code TEXT,
                 class_name  TEXT NOT NULL,
                 created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
                 guardian_name    TEXT,
@@ -104,6 +105,7 @@ def init_db() -> None:
                                    CHECK(status IN ('Present','Late','Absent')),
                 first_seen         TEXT,
                 last_seen          TEXT,
+                exit_time          TEXT,
                 total_away_seconds INTEGER NOT NULL DEFAULT 0,
                 permitted_exit     INTEGER NOT NULL DEFAULT 0,
                 manual_override    INTEGER NOT NULL DEFAULT 0,
@@ -228,6 +230,8 @@ def init_db() -> None:
                 "ALTER TABLE attendance ADD COLUMN left_early INTEGER NOT NULL DEFAULT 0"
             )
             conn.execute("ALTER TABLE attendance ADD COLUMN left_early_at TEXT")
+        if "exit_time" not in attendance_columns:
+            conn.execute("ALTER TABLE attendance ADD COLUMN exit_time TEXT")
 
         # Privacy / consent columns on students.
         student_columns = {
@@ -237,6 +241,7 @@ def init_db() -> None:
             "guardian_name": "TEXT",
             "guardian_contact": "TEXT",
             "student_contact": "TEXT",
+            "student_code": "TEXT",
             "consent_given": "INTEGER NOT NULL DEFAULT 0",
             "consent_at": "TEXT",
             "consent_note": "TEXT",
@@ -285,6 +290,16 @@ def init_db() -> None:
                     f"ALTER TABLE notifications ADD COLUMN {column} {definition}"
                 )
 
+        # Student ID uniqueness (created after the migration adds the column so
+        # older databases can be upgraded safely).
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_students_code
+                ON students(student_code)
+                WHERE student_code IS NOT NULL AND student_code <> ''
+            """
+        )
+
 
 # ---------------------------------------------------------------------------
 # Phase 1 functions: students and their registration photos
@@ -307,6 +322,7 @@ def save_registration(
     consent_given: bool = False,
     consent_note: str = "",
     student_contact: str = "",
+    student_code: str = "",
 ) -> int:
     """Save the student and all face image paths in ONE transaction.
 
@@ -315,19 +331,28 @@ def save_registration(
     """
     relative_paths = [relative_to_base(path) for path in image_paths]
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    code = (student_code or "").strip() or None
 
     with db_connection() as conn:
+        if code is not None:
+            clash = conn.execute(
+                "SELECT id FROM students WHERE student_code = ?", (code,)
+            ).fetchone()
+            if clash is not None:
+                raise ValueError(f"Student ID {code} is already registered.")
         cursor = conn.execute(
             """
             INSERT INTO students (
-                name, roll_number, class_name, guardian_name, guardian_contact,
-                student_contact, consent_given, consent_at, consent_note
+                name, roll_number, student_code, class_name, guardian_name,
+                guardian_contact, student_contact, consent_given, consent_at,
+                consent_note
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 name.strip(),
                 roll_number.strip(),
+                code,
                 class_name.strip(),
                 guardian_name.strip(),
                 guardian_contact.strip(),
@@ -362,9 +387,9 @@ def list_students():
     with db_connection() as conn:
         return conn.execute(
             """
-            SELECT s.id, s.name, s.roll_number, s.class_name,
-                   COUNT(f.id) AS photo_count,
+            SELECT s.id, s.name, s.roll_number, s.student_code, s.class_name,
                    s.created_at,
+                   COUNT(f.id) AS photo_count,
                    s.guardian_name, s.guardian_contact, s.student_contact,
                    s.consent_given, s.consent_at, s.consent_note,
                    s.biometric_deleted_at
@@ -394,7 +419,7 @@ def get_consent_overview():
         return conn.execute(
             """
             SELECT
-                s.id, s.name, s.roll_number, s.class_name,
+                s.id, s.name, s.roll_number, s.student_code, s.class_name,
                 s.guardian_name, s.guardian_contact, s.student_contact,
                 s.consent_given, s.consent_at, s.consent_note,
                 s.biometric_deleted_at,
@@ -405,6 +430,60 @@ def get_consent_overview():
             ORDER BY s.consent_given, s.class_name, s.roll_number
             """
         ).fetchall()
+
+
+def update_student(
+    student_id: int,
+    name: str,
+    roll_number: str,
+    class_name: str,
+    student_code: str = "",
+    username: str = "",
+) -> None:
+    """Edit a student's ID, roll number, name or class (admin management)."""
+    name = (name or "").strip()
+    roll_number = (roll_number or "").strip()
+    class_name = (class_name or "").strip()
+    code = (student_code or "").strip() or None
+    if not name or not roll_number or not class_name:
+        raise ValueError("Name, roll number and class are required.")
+
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT name, roll_number FROM students WHERE id = ?", (student_id,)
+        ).fetchone()
+        if student is None:
+            raise ValueError("Student not found.")
+
+        clash = conn.execute(
+            "SELECT id FROM students WHERE roll_number = ? AND id <> ?",
+            (roll_number, student_id),
+        ).fetchone()
+        if clash is not None:
+            raise ValueError(f"Roll number {roll_number} is already used.")
+
+        if code is not None:
+            clash = conn.execute(
+                "SELECT id FROM students WHERE student_code = ? AND id <> ?",
+                (code, student_id),
+            ).fetchone()
+            if clash is not None:
+                raise ValueError(f"Student ID {code} is already used.")
+
+        conn.execute(
+            """
+            UPDATE students
+            SET name = ?, roll_number = ?, class_name = ?, student_code = ?
+            WHERE id = ?
+            """,
+            (name, roll_number, class_name, code, student_id),
+        )
+        _write_audit(
+            conn,
+            username,
+            "STUDENT_UPDATED",
+            f"{student['name']} ({student['roll_number']}) -> {name} ({roll_number})",
+        )
 
 
 def update_student_contacts(
@@ -890,6 +969,7 @@ def list_session_attendance(session_id: int):
                 a.status,
                 a.first_seen,
                 a.last_seen,
+                a.exit_time,
                 a.total_away_seconds,
                 a.permitted_exit,
                 a.left_early,
@@ -1000,7 +1080,7 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
             fmt = "%Y-%m-%d %H:%M:%S"
             away_seconds = int((datetime.strptime(seen_time, fmt) - datetime.strptime(missing["event_time"], fmt)).total_seconds())
             conn.execute(
-                "UPDATE attendance SET total_away_seconds = total_away_seconds + ?, last_seen = ?, left_early = 0, left_early_at = NULL WHERE id = ?",
+                "UPDATE attendance SET total_away_seconds = total_away_seconds + ?, last_seen = ?, left_early = 0, left_early_at = NULL, exit_time = NULL WHERE id = ?",
                 (max(away_seconds, 0), seen_time, row["id"]),
             )
             conn.execute(
@@ -1057,6 +1137,10 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
         conn.execute(
             "INSERT INTO attendance_events (attendance_id, event_type, event_time, message) VALUES (?, 'EXIT_ALERT', ?, ?)",
             (row["id"], alert_time, f"Missing since {missing_since}"),
+        )
+        conn.execute(
+            "UPDATE attendance SET exit_time = ? WHERE id = ?",
+            (missing_since, row["id"]),
         )
         _push(
             conn,
@@ -1118,10 +1202,12 @@ def get_session_report(session_id: int):
             SELECT
                 s.name,
                 s.roll_number,
+                s.student_code,
                 s.class_name,
                 a.status,
                 a.first_seen,
                 a.last_seen,
+                a.exit_time,
                 a.total_away_seconds,
                 a.permitted_exit,
                 a.manual_override,
@@ -1157,6 +1243,7 @@ def get_session_report(session_id: int):
             report.append({
                 "name": r["name"],
                 "roll_number": r["roll_number"],
+                "student_code": r["student_code"],
                 "class_name": r["class_name"],
                 "status": "Left Early" if r["left_early"] else (r["corrected_status"] or r["status"]),
                 "base_status": r["corrected_status"] or r["status"],
@@ -1165,6 +1252,7 @@ def get_session_report(session_id: int):
                 "original_status": r["status"],
                 "first_seen": r["first_seen"],
                 "last_seen": r["last_seen"],
+                "exit_time": r["exit_time"],
                 "exits": " | ".join(exits),
                 "returns": " | ".join(returns),
                 "total_away_seconds": r["total_away_seconds"],

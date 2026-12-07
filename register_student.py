@@ -52,6 +52,7 @@ class RegistrationApp:
 
         self.name_var = tk.StringVar()
         self.roll_var = tk.StringVar()
+        self.student_code_var = tk.StringVar()
         self.class_var = tk.StringVar(value="CSE-A")  # change default if you like
         self.guardian_name_var = tk.StringVar()
         self.guardian_contact_var = tk.StringVar()
@@ -94,38 +95,43 @@ class RegistrationApp:
             row=1, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Class *").grid(row=2, column=0, sticky="w", pady=6)
-        ttk.Entry(form, textvariable=self.class_var, width=30).grid(
+        ttk.Label(form, text="Student ID").grid(row=2, column=0, sticky="w", pady=6)
+        ttk.Entry(form, textvariable=self.student_code_var, width=30).grid(
             row=2, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Guardian name").grid(row=3, column=0, sticky="w", pady=6)
-        ttk.Entry(form, textvariable=self.guardian_name_var, width=30).grid(
+        ttk.Label(form, text="Class *").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Entry(form, textvariable=self.class_var, width=30).grid(
             row=3, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Guardian email/phone").grid(
-            row=4, column=0, sticky="w", pady=6
-        )
-        ttk.Entry(form, textvariable=self.guardian_contact_var, width=30).grid(
+        ttk.Label(form, text="Guardian name").grid(row=4, column=0, sticky="w", pady=6)
+        ttk.Entry(form, textvariable=self.guardian_name_var, width=30).grid(
             row=4, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Student email/phone").grid(
+        ttk.Label(form, text="Guardian email/phone").grid(
             row=5, column=0, sticky="w", pady=6
         )
-        ttk.Entry(form, textvariable=self.student_contact_var, width=30).grid(
+        ttk.Entry(form, textvariable=self.guardian_contact_var, width=30).grid(
             row=5, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Photos needed").grid(row=6, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Student email/phone").grid(
+            row=6, column=0, sticky="w", pady=6
+        )
+        ttk.Entry(form, textvariable=self.student_contact_var, width=30).grid(
+            row=6, column=1, sticky="ew", pady=6
+        )
+
+        ttk.Label(form, text="Photos needed").grid(row=7, column=0, sticky="w", pady=6)
         ttk.Combobox(
             form,
             textvariable=self.photo_count_var,
             values=[str(i) for i in range(MIN_PHOTOS, MAX_PHOTOS + 1)],
             state="readonly",
             width=27,
-        ).grid(row=6, column=1, sticky="ew", pady=6)
+        ).grid(row=7, column=1, sticky="ew", pady=6)
 
         hint = ttk.Label(
             form,
@@ -136,15 +142,15 @@ class RegistrationApp:
             foreground="#555555",
             justify=tk.LEFT,
         )
-        hint.grid(row=7, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        hint.grid(row=8, column=0, columnspan=2, sticky="w", pady=(10, 4))
 
         self.count_var = tk.StringVar(value=f"Captured: 0 / {DEFAULT_PHOTOS}")
         ttk.Label(form, textvariable=self.count_var, font=("Segoe UI", 10, "bold")).grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=(10, 2)
+            row=9, column=0, columnspan=2, sticky="w", pady=(10, 2)
         )
 
         button_row = ttk.Frame(form)
-        button_row.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        button_row.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         self.start_button = ttk.Button(
             button_row, text="Start camera", command=self.start_camera
@@ -166,13 +172,13 @@ class RegistrationApp:
             text="Capture photo  (Space)",
             command=lambda: self._capture_current(silent=False),
         )
-        self.capture_button.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 4))
+        self.capture_button.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(8, 4))
 
         ttk.Checkbutton(
             form,
             text="Guardian/student consents to face-data storage *",
             variable=self.consent_var,
-        ).grid(row=11, column=0, columnspan=2, sticky="w", pady=(4, 2))
+        ).grid(row=12, column=0, columnspan=2, sticky="w", pady=(4, 2))
 
         self.save_button = ttk.Button(
             form,
@@ -180,10 +186,10 @@ class RegistrationApp:
             command=self.save_student,
             state="disabled",
         )
-        self.save_button.grid(row=12, column=0, columnspan=2, sticky="ew", pady=4)
+        self.save_button.grid(row=13, column=0, columnspan=2, sticky="ew", pady=4)
 
         ttk.Button(form, text="Clear form", command=self.reset_form).grid(
-            row=13, column=0, columnspan=2, sticky="ew", pady=4
+            row=14, column=0, columnspan=2, sticky="ew", pady=4
         )
 
         form.columnconfigure(1, weight=1)
@@ -435,6 +441,7 @@ class RegistrationApp:
                 roll,
                 class_name,
                 self.captured_paths,
+                student_code=self.student_code_var.get(),
                 guardian_name=self.guardian_name_var.get(),
                 guardian_contact=self.guardian_contact_var.get(),
                 student_contact=self.student_contact_var.get(),
@@ -480,6 +487,7 @@ class RegistrationApp:
 
         self.name_var.set("")
         self.roll_var.set("")
+        self.student_code_var.set("")
         self.class_var.set("CSE-A")
         self.guardian_name_var.set("")
         self.guardian_contact_var.set("")

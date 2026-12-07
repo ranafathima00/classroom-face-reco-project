@@ -7,7 +7,14 @@ Deleting a student removes their database rows and saved face photos.
 import streamlit as st
 
 from auth import require_login
-from database import create_user, delete_student, delete_user, list_students, list_users
+from database import (
+    create_user,
+    delete_student,
+    delete_user,
+    list_students,
+    list_users,
+    update_student,
+)
 from recognition import model_status
 
 
@@ -26,6 +33,37 @@ if not rows:
     st.stop()
 
 st.dataframe(rows, hide_index=True, width="stretch")
+
+st.subheader("Edit a student")
+if user["role"] != "admin":
+    st.info("Only an admin account can edit student ID, roll number and class.")
+else:
+    edit_options = {
+        f"{r['student_code'] or r['roll_number']} - {r['name']} ({r['class_name']})": r
+        for r in rows
+    }
+    edit_choice = st.selectbox("Select student to edit", list(edit_options.keys()))
+    selected = edit_options[edit_choice]
+    with st.form("edit_student_form"):
+        edit_name = st.text_input("Name", value=selected["name"])
+        edit_roll = st.text_input("Roll number", value=selected["roll_number"])
+        edit_code = st.text_input("Student ID", value=selected["student_code"] or "")
+        edit_class = st.text_input("Class", value=selected["class_name"])
+        saved = st.form_submit_button("Save changes")
+    if saved:
+        try:
+            update_student(
+                selected["id"],
+                edit_name,
+                edit_roll,
+                edit_class,
+                student_code=edit_code,
+                username=user["username"],
+            )
+            st.success(f"Updated {edit_name.strip()} ({edit_roll.strip()}).")
+            st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
 
 st.subheader("Delete a student")
 if user["role"] != "admin":

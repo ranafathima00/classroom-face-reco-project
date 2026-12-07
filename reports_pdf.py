@@ -125,6 +125,7 @@ def table_pdf(
 
 # Session report columns (matches get_session_report output).
 SESSION_COLUMNS = [
+    ("Student ID", "student_code"),
     ("Roll No", "roll_number"),
     ("Name", "name"),
     ("Class", "class_name"),

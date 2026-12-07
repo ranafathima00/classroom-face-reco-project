@@ -29,7 +29,7 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 5:45 | Attendance / Exit alerts | Start a session; mark a late arrival; let a student leave to trigger an exit alert; bring them back to show Return detection. |
 | 7:00 | Teacher Dashboard | Live occupancy, attendance chart, activity timeline, unread alerts. |
 | 8:00 | Notifications | Teacher alerts, parent messages (late / absent / left early), generate a daily summary. |
-| 8:45 | Analytics and Reports | Subject/daily/monthly tables; download CSV and PDF. |
+| 8:45 | Analytics and Reports | Subject/daily/monthly tables; download CSV, Excel and PDF. |
 | 9:30 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
@@ -119,6 +119,6 @@ recognition accuracy.
 - [ ] `check_model.py` accuracy reported.
 - [ ] Backup created and listed.
 - [ ] Login, 2FA, consent, notifications demonstrated.
-- [ ] PDF and CSV downloaded.
+- [ ] PDF, Excel and CSV downloaded; present/absent lists checked.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.
