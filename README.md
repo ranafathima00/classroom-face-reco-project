@@ -308,6 +308,93 @@ error. Open the Teacher Dashboard to read and clear them.
 
 ---
 
+## 5e. Phases 7-12: security, privacy, notifications and final preparation
+
+These phases are implemented and tested on the SQLite backend.
+
+### Phase 7 - Security (`pages/8_Security.py`)
+
+- Password login with PBKDF2 hashes and role checks (admin / teacher).
+- Account lockout after `MAX_LOGIN_ATTEMPTS` failures inside
+  `LOGIN_WINDOW_MINUTES`; lock lasts `LOCK_MINUTES`.
+- Suspicious-login alerts for admins (new IP or lockout) in the notifications
+  table, plus a full audit trail.
+- Optional TOTP 2FA: scan the QR code with Google Authenticator / Authy, confirm
+  a 6-digit code, and the next login asks for a code after the password.
+- Face photos are encrypted at rest with Fernet. The Security page shows the
+  encryption status and can migrate old plaintext photos in one click.
+
+### Phase 8 - Privacy (`pages/9_Privacy.py`)
+
+- Registration requires a consent checkbox and stores guardian name/contact.
+- Consent register with per-student status, notes and history.
+- Withdraw consent: deletes the face photos and `face_images` rows, records the
+  event, and keeps non-biometric attendance history.
+- Retention cleanup deletes photos for consents older than
+  `BIOMETRIC_RETENTION_DAYS` (default 365).
+- Rebuild the recognition model after any withdrawal or cleanup.
+
+### Phase 9 - Notifications (`pages/10_Notifications.py`)
+
+- Teacher alerts: late arrival, exit alert, return, left early, permitted exit,
+  break, unknown face, camera failure, session start/end, daily summary.
+- Parent/guardian and student messages for absent classes. When a session is
+  ended, every student who never appeared triggers an `ABSENT` message for the
+  guardian, the student (when a student contact is stored) and the teacher.
+- Parent/guardian and student messages for late arrival, exit alert and left
+  early (guardian and teacher).
+- Optional email delivery: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+  `SMTP_PASSWORD`, `SMTP_FROM`. Without SMTP, messages are stored in the app.
+- Daily summary per day for the teacher and for each guardian with a contact.
+
+### Phase 10 - Dashboard
+
+- Teacher Dashboard: classroom occupancy (seen within 2 minutes), live
+  attendance bar chart, activity timeline, unread alerts, unknown faces,
+  recent events and quick links.
+- Analytics: overall, subject-wise, daily and monthly attendance with date
+  filters and CSV/PDF downloads.
+
+### Phase 11 - Export, backup and tests
+
+```powershell
+# Create and list backups (database + faces + model + key)
+.\.venv\Scripts\python.exe backup.py create
+.\.venv\Scripts\python.exe backup.py list
+
+# Restore (makes a safety backup first, then asks for YES)
+.\.venv\Scripts\python.exe backup.py restore data\backups\backup_YYYYMMDD_HHMMSS.zip
+
+# Automated tests
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+The tests use a temporary database and cover lockout, 2FA, audit logging,
+consent/withdrawal, parent notifications (late, absent, left early), daily
+summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
+
+### Phase 12 - Documentation and evaluation
+
+- `docs/ARCHITECTURE.md` - system, ER, login, attendance and privacy diagrams
+  (Mermaid) plus module responsibilities.
+- `docs/FINAL_EVALUATION.md` - 10-minute demo script, screenshot checklist, viva
+  questions and final checklist.
+- Save evaluation screenshots in `docs/screenshots/`.
+
+### Configuration added in these phases
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `ENCRYPT_BIOMETRICS` | `1` | Encrypt face photos with Fernet |
+| `BIOMETRIC_RETENTION_DAYS` | `365` | Consent age before cleanup |
+| `MAX_LOGIN_ATTEMPTS` | `5` | Failures before lockout |
+| `LOGIN_WINDOW_MINUTES` | `10` | Failure counting window |
+| `LOCK_MINUTES` | `5` | Lockout duration |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | blank | Optional email delivery |
+| `ATTENDANCE_DB` | `data/attendance.db` | Test database override |
+
+---
+
 ## 6. Common errors and fixes
 
 | Error |Fix|
@@ -339,10 +426,17 @@ error. Open the Teacher Dashboard to read and clear them.
   not work remotely.
 - Photos are stored as small 200x200 crops to keep the project fast on a laptop
   without a GPU.
-- Face images are personal data. They are ignored by Git on purpose. Do not
-  email or upload them without permission.
+- Face images are personal data. They are encrypted at rest, ignored by Git, and
+  deleted when consent is withdrawn.
 - Exit alerts and Left Early detection only run while a monitored scan is
   active; there is no background service in the browser version.
+- The Fernet key is stored on the same laptop. It protects copied photo files,
+  not a fully compromised Windows account; use disk encryption and protect
+  backups.
+- Email/SMS delivery needs SMTP/provider credentials. Without them, parent
+  messages stay in the in-app Notifications page.
+- MySQL support is prepared (`mysql_schema.sql`, `mysql_adapter.py`) but was not
+  executed here because MySQL is not installed.
 
 ---
 
@@ -368,6 +462,21 @@ error. Open the Teacher Dashboard to read and clear them.
 | Manual attendance correction | Phase 7 |
 | Admin and teacher login | `auth.py` + Manage Students |
 | Classroom occupancy | Teacher Dashboard |
+| Two-factor authentication | Security page (`auth.py` + TOTP) |
+| Encrypted biometric storage | `biometrics.py` + Security page |
+| Suspicious login detection | `database.py` + Security page |
+| Consent management | Registration + Privacy page |
+| Consent withdrawal and deletion | Privacy page |
+| Biometric retention cleanup | Privacy page + `purge_expired_biometrics()` |
+| Parent notifications | Notifications page + attendance hooks |
+| Student notifications (absent) | Notifications page + `push_student_notification()` |
+| Teacher alerts | Notifications page + Dashboard |
+| Daily summary | Notifications page (`generate_daily_summary()`) |
+| Live analytics and timeline | Teacher Dashboard |
+| Backup and recovery | `backup.py` |
+| Automated tests | `tests/` (`pytest`) |
+| Architecture diagrams | `docs/ARCHITECTURE.md` |
+| Evaluation guide | `docs/FINAL_EVALUATION.md` |
 
 
 ## 9. Final testing checklist
@@ -384,3 +493,9 @@ error. Open the Teacher Dashboard to read and clear them.
 - Open the Teacher Dashboard: occupancy, notifications, unknown faces, events.
 - In Analytics, pick a date range and download the CSV and PDF.
 - Delete a test student in Manage Students and rebuild model.
+- On Security: enable 2FA, log out, confirm the code is required, then disable
+  it. Check encryption status and the audit log.
+- On Privacy: record consent, withdraw it for a test student, confirm the photos
+  are deleted and the model needs rebuilding.
+- On Notifications: send a test parent message and generate a daily summary.
+- Create a backup, then run `pytest -q` and confirm all tests pass.

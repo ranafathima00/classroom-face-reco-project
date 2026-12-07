@@ -27,6 +27,7 @@ from config import (
 )
 from database import get_student_by_roll, init_db, save_registration
 from face_capture import FaceCapture
+from biometrics import encrypt_face_files
 
 
 class RegistrationApp:
@@ -52,6 +53,10 @@ class RegistrationApp:
         self.name_var = tk.StringVar()
         self.roll_var = tk.StringVar()
         self.class_var = tk.StringVar(value="CSE-A")  # change default if you like
+        self.guardian_name_var = tk.StringVar()
+        self.guardian_contact_var = tk.StringVar()
+        self.student_contact_var = tk.StringVar()
+        self.consent_var = tk.BooleanVar(value=False)
         self.photo_count_var = tk.StringVar(value=str(DEFAULT_PHOTOS))
         self.status_var = tk.StringVar(
             value="Ready. Fill the form, start the camera, then capture photos."
@@ -94,14 +99,33 @@ class RegistrationApp:
             row=2, column=1, sticky="ew", pady=6
         )
 
-        ttk.Label(form, text="Photos needed").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Guardian name").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Entry(form, textvariable=self.guardian_name_var, width=30).grid(
+            row=3, column=1, sticky="ew", pady=6
+        )
+
+        ttk.Label(form, text="Guardian email/phone").grid(
+            row=4, column=0, sticky="w", pady=6
+        )
+        ttk.Entry(form, textvariable=self.guardian_contact_var, width=30).grid(
+            row=4, column=1, sticky="ew", pady=6
+        )
+
+        ttk.Label(form, text="Student email/phone").grid(
+            row=5, column=0, sticky="w", pady=6
+        )
+        ttk.Entry(form, textvariable=self.student_contact_var, width=30).grid(
+            row=5, column=1, sticky="ew", pady=6
+        )
+
+        ttk.Label(form, text="Photos needed").grid(row=6, column=0, sticky="w", pady=6)
         ttk.Combobox(
             form,
             textvariable=self.photo_count_var,
             values=[str(i) for i in range(MIN_PHOTOS, MAX_PHOTOS + 1)],
             state="readonly",
             width=27,
-        ).grid(row=3, column=1, sticky="ew", pady=6)
+        ).grid(row=6, column=1, sticky="ew", pady=6)
 
         hint = ttk.Label(
             form,
@@ -112,15 +136,15 @@ class RegistrationApp:
             foreground="#555555",
             justify=tk.LEFT,
         )
-        hint.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        hint.grid(row=7, column=0, columnspan=2, sticky="w", pady=(10, 4))
 
         self.count_var = tk.StringVar(value=f"Captured: 0 / {DEFAULT_PHOTOS}")
         ttk.Label(form, textvariable=self.count_var, font=("Segoe UI", 10, "bold")).grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=(10, 2)
+            row=8, column=0, columnspan=2, sticky="w", pady=(10, 2)
         )
 
         button_row = ttk.Frame(form)
-        button_row.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        button_row.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         self.start_button = ttk.Button(
             button_row, text="Start camera", command=self.start_camera
@@ -142,7 +166,13 @@ class RegistrationApp:
             text="Capture photo  (Space)",
             command=lambda: self._capture_current(silent=False),
         )
-        self.capture_button.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(8, 4))
+        self.capture_button.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 4))
+
+        ttk.Checkbutton(
+            form,
+            text="Guardian/student consents to face-data storage *",
+            variable=self.consent_var,
+        ).grid(row=11, column=0, columnspan=2, sticky="w", pady=(4, 2))
 
         self.save_button = ttk.Button(
             form,
@@ -150,10 +180,10 @@ class RegistrationApp:
             command=self.save_student,
             state="disabled",
         )
-        self.save_button.grid(row=8, column=0, columnspan=2, sticky="ew", pady=4)
+        self.save_button.grid(row=12, column=0, columnspan=2, sticky="ew", pady=4)
 
         ttk.Button(form, text="Clear form", command=self.reset_form).grid(
-            row=9, column=0, columnspan=2, sticky="ew", pady=4
+            row=13, column=0, columnspan=2, sticky="ew", pady=4
         )
 
         form.columnconfigure(1, weight=1)
@@ -371,6 +401,14 @@ class RegistrationApp:
             messagebox.showwarning("Missing details", "Name and class are required.")
             return
 
+        if not self.consent_var.get():
+            messagebox.showwarning(
+                "Consent required",
+                "The guardian/student must consent to face-data storage before "
+                "the photos can be saved.",
+            )
+            return
+
         try:
             roll = normalise_roll_number(self.roll_var.get())
         except ValueError as exc:
@@ -393,8 +431,17 @@ class RegistrationApp:
 
         try:
             student_id = save_registration(
-                name, roll, class_name, self.captured_paths
+                name,
+                roll,
+                class_name,
+                self.captured_paths,
+                guardian_name=self.guardian_name_var.get(),
+                guardian_contact=self.guardian_contact_var.get(),
+                student_contact=self.student_contact_var.get(),
+                consent_given=self.consent_var.get(),
+                consent_note="Recorded during desktop registration",
             )
+            encrypt_face_files(self.captured_paths)
         except sqlite3.IntegrityError:
             messagebox.showerror(
                 "Not saved",
@@ -434,6 +481,10 @@ class RegistrationApp:
         self.name_var.set("")
         self.roll_var.set("")
         self.class_var.set("CSE-A")
+        self.guardian_name_var.set("")
+        self.guardian_contact_var.set("")
+        self.student_contact_var.set("")
+        self.consent_var.set(False)
         self.photo_count_var.set(str(DEFAULT_PHOTOS))
         self.auto_var.set(False)
         self.auto_button.configure(text="Auto capture: OFF")

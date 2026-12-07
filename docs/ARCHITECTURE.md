@@ -1,0 +1,263 @@
+# Architecture
+
+Classroom Student Face Recognition Attendance System with Exit Alerts.
+
+The app is a laptop-local Python system: a Streamlit browser UI, a Tkinter
+desktop registration UI, OpenCV LBPH recognition, and SQLite by default
+(MySQL-ready). Everything runs on a normal CPU laptop.
+
+## 1. System context
+
+```mermaid
+flowchart LR
+    Teacher["Teacher / Admin"] -->|browser| Streamlit["Streamlit app\napp_streamlit.py + pages/"]
+    Teacher -->|desktop| Tk["Tkinter registration\nregister_student.py"]
+    Camera["Laptop / browser camera"] --> Streamlit
+    Camera --> Tk
+    Streamlit --> Auth["auth.py\npassword + TOTP"]
+    Streamlit --> Rec["recognition.py\nOpenCV LBPH"]
+    Tk --> Capture["face_capture.py"]
+    Auth --> DB[("database.py\nSQLite / MySQL")]
+    Rec --> Bio["biometrics.py\nFernet encryption"]
+    Capture --> Bio
+    Bio --> Files[("data/faces/*.jpg\nencrypted")]
+    Rec --> Model[("data/lbph_model.yml\ndata/lbph_labels.json")]
+    Streamlit --> DB
+    Tk --> DB
+    Streamlit --> Reports["reports_pdf.py\nPDF + CSV"]
+    Streamlit --> Backup["backup.py\nZIP backup / restore"]
+    DB --> Backup
+    Files --> Backup
+```
+
+## 2. Module responsibilities
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | Paths, thresholds, retention, lockout, SMTP, DB backend. Env-overridable. |
+| `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. |
+| `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks. |
+| `biometrics.py` | Fernet encryption at rest, decrypt-aware image loading, migration of old photos. |
+| `recognition.py` | Train LBPH model, per-student models, margin check, multi-face recognition. |
+| `face_capture.py` | Webcam handling, Haar detection, encrypted crop saving. |
+| `app_streamlit.py` | Browser registration with consent + guardian fields. |
+| `register_student.py` | Desktop registration with consent + guardian fields. |
+| `pages/` | Attendance, exit alerts, reports, dashboard, analytics, security, privacy, notifications. |
+| `reports_pdf.py` | PDF tables for reports. |
+| `backup.py` | Create/list/restore ZIP backups. |
+| `reset_login.py` | Recover a lost admin password. |
+| `mysql_adapter.py` | Small compatibility layer for the optional MySQL backend. |
+
+## 3. Data model
+
+```mermaid
+erDiagram
+    STUDENTS ||--o{ FACE_IMAGES : has
+    STUDENTS ||--o{ ATTENDANCE : has
+    STUDENTS ||--o{ NOTIFICATIONS : receives
+    STUDENTS ||--o{ CONSENT_EVENTS : logs
+    CLASS_SESSIONS ||--o{ ATTENDANCE : contains
+    CLASS_SESSIONS ||--o{ SESSION_BREAKS : has
+    CLASS_SESSIONS ||--o{ UNKNOWN_FACES : logs
+    ATTENDANCE ||--o{ ATTENDANCE_EVENTS : records
+    USERS ||--o{ LOGIN_ATTEMPTS : attempts
+    USERS ||--o{ AUDIT_LOG : writes
+
+    STUDENTS {
+        int id PK
+        string name
+        string roll_number
+        string class_name
+        string guardian_name
+        string guardian_contact
+        int consent_given
+        string consent_at
+        string consent_note
+        string biometric_deleted_at
+    }
+    FACE_IMAGES {
+        int id PK
+        int student_id FK
+        string file_path
+    }
+    CLASS_SESSIONS {
+        int id PK
+        string subject
+        string class_name
+        string start_time
+        string end_time
+        int late_limit_minutes
+        int missing_alert_minutes
+        string status
+    }
+    ATTENDANCE {
+        int id PK
+        int session_id FK
+        int student_id FK
+        string status
+        string first_seen
+        string last_seen
+        int total_away_seconds
+        int permitted_exit
+        int left_early
+        string left_early_at
+        string corrected_status
+    }
+    ATTENDANCE_EVENTS {
+        int id PK
+        int attendance_id FK
+        string event_type
+        string event_time
+        int away_seconds
+    }
+    USERS {
+        int id PK
+        string username
+        string password_hash
+        string role
+        string totp_secret
+        int totp_enabled
+        string last_login_at
+        string last_login_ip
+        int failed_attempts
+        string locked_until
+    }
+    NOTIFICATIONS {
+        int id PK
+        int session_id
+        string event_type
+        string message
+        string audience
+        int student_id
+        string channel
+        string recipient
+    }
+    CONSENT_EVENTS {
+        int id PK
+        int student_id FK
+        string action
+        string event_time
+    }
+    AUDIT_LOG {
+        int id PK
+        string username
+        string action
+        string detail
+        string created_at
+    }
+    LOGIN_ATTEMPTS {
+        int id PK
+        string username
+        int success
+        string ip
+        string attempted_at
+    }
+```
+
+## 4. Login sequence (password + optional TOTP)
+
+```mermaid
+sequenceDiagram
+    participant T as Teacher
+    participant A as auth.py
+    participant D as database.py
+    T->>A: username + password
+    A->>D: attempt_login()
+    D->>D: check lock, verify PBKDF2 hash
+    alt wrong password
+        D-->>A: invalid + attempts left
+        A-->>T: error message
+    else too many failures
+        D->>D: lock account, audit, admin alert
+        D-->>A: locked until ...
+    else correct and 2FA enabled
+        D-->>A: totp_required
+        A-->>T: ask for 6-digit code
+        T->>A: code
+        A->>D: verify_totp()
+        D-->>A: ok
+        A->>D: record_successful_login()
+        D->>D: reset counters, flag new IP
+    else correct and no 2FA
+        A->>D: record_successful_login()
+        D-->>A: user + suspicious flag
+        A-->>T: dashboard
+    end
+```
+
+## 5. Attendance and exit-alert flow
+
+```mermaid
+flowchart TD
+    Scan["Camera frame"] --> Detect["Detect faces (Haar)"]
+    Detect --> Predict["LBPH predict + margin check"]
+    Predict -->|known| Seen["mark_seen()"]
+    Predict -->|unknown| Unknown["log_unknown_face() + alert"]
+    Seen -->|first time| Status{"Late?"}
+    Status -->|yes| Late["status=Late + teacher alert + parent message"]
+    Status -->|no| Present["status=Present"]
+    Seen -->|missing then seen| Return["RETURN event + clear left_early"]
+    Absent["Not seen for N minutes"] --> Exit["mark_exit_alert() + teacher alert + parent message"]
+    Exit -->|still missing| Early["mark_left_early() + parent message"]
+    Early -->|seen again| Return
+    End["end_session()"] --> Finalize["finalize_session()\nflag still-missing as Left Early"]
+    Finalize --> AbsentMsg["parent ABSENT messages"]
+    End --> Summary["daily summary available"]
+```
+
+## 6. Privacy and biometric lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Registered: consent checkbox + guardian contact
+    Registered --> Encrypted: face_capture encrypts each crop
+    Encrypted --> Model: LBPH trained from decrypted images in memory
+    Model --> Active: recognition works
+    Active --> Withdrawn: withdraw_consent()
+    Withdrawn --> Deleted: photos unlinked, DB rows removed
+    Deleted --> Model: rebuild model without that student
+    Active --> Expired: retention limit reached
+    Expired --> Withdrawn: purge_expired_biometrics()
+```
+
+Key properties:
+
+- Photos are encrypted with Fernet (AES-128-CBC + HMAC) using a local key.
+- Recognition decrypts into memory only; no plaintext is written back.
+- Plaintext legacy photos keep working and can be migrated in one click.
+- Withdrawal deletes photos but keeps non-biometric attendance history.
+- Every consent change and deletion is written to `consent_events` + `audit_log`.
+
+## 7. Deployment view
+
+```mermaid
+flowchart TB
+    subgraph Laptop["Windows laptop (no GPU)"]
+        S["Streamlit server\n127.0.0.1:8501"]
+        V[".venv Python 3.13"]
+        SQL[("data/attendance.db")]
+        IMG[("data/faces (encrypted)")]
+        KEY[("data/face_key.key")]
+        MOD[("data/lbph_model.yml")]
+        BAK[("data/backups/*.zip")]
+    end
+    Browser["Browser (same laptop)"] --> S
+    S --> SQL
+    S --> IMG
+    S --> KEY
+    S --> MOD
+    SQL --> BAK
+    IMG --> BAK
+    KEY --> BAK
+```
+
+## 8. Security notes and limits
+
+- Local-only HTTP app. For a real deployment add HTTPS, a reverse proxy and
+  OS-level disk encryption.
+- The Fernet key sits next to the photos. It protects against casual copying of
+  a single photo file, not against someone with full disk access. Protect the
+  Windows account and backups.
+- SQLite is the tested backend. MySQL support exists but was not executed on
+  this laptop because MySQL is not installed.
+- Exit alerts only run while a recognition scan is active.

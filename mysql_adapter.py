@@ -2,8 +2,9 @@
 
 The app is written against the small SQLite API surface it needs:
 ``execute``, ``executemany``, ``executescript``, ``commit``, ``rollback``,
-``close`` and dict-like rows. This module wraps mysql-connector-python so the
-rest of the code does not change when ``DB_BACKEND=mysql`` is set.
+``close`` and dict-like rows. This module wraps PyMySQL (or
+mysql-connector-python as a fallback) so the rest of the code does not change
+when ``DB_BACKEND=mysql`` is set.
 
 Only used when the environment variable ``DB_BACKEND`` is ``mysql``.
 See MYSQL_MIGRATION.md.
@@ -50,12 +51,27 @@ class MySQLConnection:
     """Thin wrapper with the same methods the project uses on sqlite3.Connection."""
 
     def __init__(self):
-        import mysql.connector  # imported here so SQLite users need no MySQL
+        self._driver = "pymysql"
+        self._dict_cursor = None
+        try:
+            import pymysql
+            from pymysql.cursors import DictCursor
 
-        self._conn = mysql.connector.connect(**MYSQL_CONFIG, autocommit=False)
+            self._conn = pymysql.connect(
+                **MYSQL_CONFIG, autocommit=False, charset="utf8mb4"
+            )
+            self._dict_cursor = DictCursor
+        except ImportError:
+            import mysql.connector
+
+            self._driver = "mysql.connector"
+            self._conn = mysql.connector.connect(**MYSQL_CONFIG, autocommit=False)
 
     def execute(self, sql, params=()):
-        cursor = self._conn.cursor(dictionary=True)
+        if self._dict_cursor is not None:
+            cursor = self._conn.cursor(self._dict_cursor)
+        else:
+            cursor = self._conn.cursor(dictionary=True)
         cursor.execute(translate_sql(sql), tuple(params) if params else None)
         return _Cursor(cursor)
 

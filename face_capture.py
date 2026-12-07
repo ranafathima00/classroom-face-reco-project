@@ -10,7 +10,8 @@ from pathlib import Path
 
 import cv2
 
-from config import CAMERA_INDEX, FACE_DIR, normalise_roll_number
+from biometrics import encrypt_file
+from config import CAMERA_INDEX, ENCRYPT_BIOMETRICS, FACE_DIR, normalise_roll_number
 
 
 class FaceCapture:
@@ -124,5 +125,9 @@ class FaceCapture:
         )
         if not success:
             raise RuntimeError(f"Could not write image: {path}")
+
+        if ENCRYPT_BIOMETRICS:
+            # Encrypt immediately so a plaintext photo never stays on disk.
+            encrypt_file(path)
 
         return path

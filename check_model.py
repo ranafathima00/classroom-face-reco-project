@@ -8,8 +8,7 @@ predicts. Accuracy near 100% means the model is healthy; lots of wrong names
 means you need more/better photos or a stricter threshold.
 """
 
-import cv2
-
+from biometrics import load_face_image
 from config import absolute_from_relative
 from database import db_connection
 from recognition import _load_model_and_meta, _prepare_gray
@@ -35,7 +34,7 @@ def main() -> None:
     print(f"threshold = {threshold}\n")
     for row in rows:
         path = absolute_from_relative(row["file_path"])
-        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        image = load_face_image(path)
         if image is None:
             print(f"SKIP  {row['roll_number']}  {path.name} (unreadable)")
             continue

@@ -1,0 +1,185 @@
+"""Automated tests for the Phase 7-11 features.
+
+Run:
+    ./.venv/Scripts/python.exe -m pytest -q
+"""
+
+import pyotp
+
+import database as db
+from config import MAX_LOGIN_ATTEMPTS
+
+
+def _student(
+    roll="T001",
+    name="Test Student",
+    klass="TEST-CLASS",
+    contact="parent@example.com",
+    student_contact="student@example.com",
+):
+    return db.save_registration(
+        name,
+        roll,
+        klass,
+        [],
+        guardian_name="Guardian",
+        guardian_contact=contact,
+        student_contact=student_contact,
+        consent_given=True,
+        consent_note="pytest consent",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: login, lockout, 2FA
+# ---------------------------------------------------------------------------
+def test_login_lockout_and_reset():
+    db.create_user("lockuser", "secret1", "teacher")
+
+    for _ in range(MAX_LOGIN_ATTEMPTS - 1):
+        result = db.attempt_login("lockuser", "wrong")
+        assert result["status"] == "invalid"
+
+    locked = db.attempt_login("lockuser", "wrong")
+    assert locked["status"] == "locked"
+
+    # Correct password is still refused while locked.
+    assert db.attempt_login("lockuser", "secret1")["status"] == "locked"
+
+    # An admin reset clears the lock.
+    db.reset_password("lockuser", "secret2", "teacher")
+    assert db.attempt_login("lockuser", "secret2")["status"] == "ok"
+
+
+def test_two_factor_login():
+    db.create_user("totpuser", "secret1", "teacher")
+    user = next(u for u in db.list_users() if u["username"] == "totpuser")
+    secret = pyotp.random_base32()
+    db.enable_totp(user["id"], secret, username="totpuser")
+
+    first = db.attempt_login("totpuser", "secret1")
+    assert first["status"] == "totp_required"
+
+    code = pyotp.TOTP(secret).now()
+    assert db.verify_totp(user["id"], code) is True
+    assert db.verify_totp(user["id"], "000000") is False
+
+    done = db.record_successful_login(user["id"], "10.0.0.5", "pytest")
+    assert done["status"] == "ok"
+
+
+def test_audit_log_records_actions():
+    db.create_user("audituser", "secret1", "admin")
+    db.attempt_login("audituser", "secret1")
+    actions = [row["action"] for row in db.list_audit_log()]
+    assert "LOGIN" in actions
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: consent and biometric deletion
+# ---------------------------------------------------------------------------
+def test_consent_and_withdrawal():
+    student_id = _student("T010")
+    row = next(r for r in db.get_consent_overview() if r["id"] == student_id)
+    assert row["consent_given"] == 1
+    assert row["guardian_contact"] == "parent@example.com"
+
+    result = db.withdraw_consent(student_id, note="test withdrawal", username="tester")
+    assert result["name"] == "Test Student"
+
+    row = next(r for r in db.get_consent_overview() if r["id"] == student_id)
+    assert row["consent_given"] == 0
+    assert row["biometric_deleted_at"] is not None
+
+    events = [e["action"] for e in db.list_consent_events(student_id)]
+    assert "CONSENT_GIVEN" in events
+    assert "CONSENT_WITHDRAWN" in events
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: parent notifications through the attendance flow
+# ---------------------------------------------------------------------------
+def test_parent_notifications_on_late_and_absent():
+    _student("T020", "Late Kid", contact="late@example.com")
+    _student("T021", "Absent Kid", contact="absent@example.com")
+    session_id = db.create_session(
+        "Math", "TEST-CLASS", "2026-01-01 09:00:00", "2026-01-01 10:00:00", 5
+    )
+
+    # Arriving 10 minutes after start is late.
+    result = db.mark_seen(
+        session_id,
+        "T020",
+        "2026-01-01 09:10:00",
+        5,
+        "2026-01-01 09:00:00",
+    )
+    assert result["status"] == "Late"
+
+    db.end_session(session_id)
+
+    parent_events = [
+        row["event_type"] for row in db.list_notifications(audience="parent", limit=50)
+    ]
+    assert "LATE_ARRIVAL" in parent_events
+    assert "ABSENT" in parent_events
+
+    # Absent students are also alerted directly and their teacher gets a row.
+    student_events = [
+        row["event_type"] for row in db.list_notifications(audience="student", limit=50)
+    ]
+    assert "ABSENT" in student_events
+    teacher_events = [
+        row["event_type"] for row in db.list_notifications(audience="teacher", limit=50)
+    ]
+    assert "ABSENT" in teacher_events
+
+
+def test_left_early_creates_parent_message():
+    _student("T030", "Leaver", contact="leave@example.com")
+    session_id = db.create_session(
+        "Science", "TEST-CLASS", "2026-01-01 09:00:00", "2026-01-01 10:00:00", 5
+    )
+    db.mark_seen(
+        session_id, "T030", "2026-01-01 09:00:00", 5, "2026-01-01 09:00:00"
+    )
+    db.mark_exit_alert(
+        session_id, "T030", "2026-01-01 09:20:00", "2026-01-01 09:15:00"
+    )
+    assert db.mark_left_early(session_id, "T030", "2026-01-01 09:30:00")
+
+    events = [
+        row["event_type"] for row in db.list_notifications(audience="parent", limit=50)
+    ]
+    assert "LEFT_EARLY" in events
+    assert "EXIT_ALERT" in events
+
+
+def test_daily_summary_counts():
+    _student("T040", "Summary Kid", contact="summary@example.com")
+    session_id = db.create_session(
+        "English", "TEST-CLASS", "2026-02-02 09:00:00", "2026-02-02 10:00:00", 5
+    )
+    db.mark_seen(
+        session_id, "T040", "2026-02-02 09:00:00", 5, "2026-02-02 09:00:00"
+    )
+    summary = db.generate_daily_summary("2026-02-02")
+    assert summary["sessions"] >= 1
+    assert summary["present"] >= 1
+    assert summary["parent_messages"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 10: occupancy
+# ---------------------------------------------------------------------------
+def test_occupancy_after_seen():
+    _student("T050", "Present Kid")
+    session_id = db.create_session(
+        "Art", "TEST-CLASS", "2026-03-03 09:00:00", "2026-03-03 10:00:00", 5
+    )
+    db.mark_seen(
+        session_id, "T050", "2026-03-03 09:00:00", 5, "2026-03-03 09:00:00"
+    )
+    occupancy = db.get_occupancy(session_id, window_minutes=60 * 24 * 365)
+    assert occupancy["total"] == 1
+    assert occupancy["in_room"] == 1

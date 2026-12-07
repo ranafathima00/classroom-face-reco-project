@@ -16,6 +16,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 
+from biometrics import load_face_image
 from config import (
     LBPH_CONFIDENCE_MAX,
     LBPH_MARGIN,
@@ -116,7 +117,7 @@ def train_model() -> dict:
             missing.append(f"{row['roll_number']}: {row['file_path']}")
             continue
 
-        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        image = load_face_image(path)
         if image is None:
             missing.append(f"{row['roll_number']}: unreadable {path.name}")
             continue
@@ -225,7 +226,7 @@ def _load_student_models():
             samples = []
             for row in rows:
                 path = absolute_from_relative(row["file_path"])
-                image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+                image = load_face_image(path)
                 if image is None:
                     continue
                 samples.extend(_augment(_prepare_gray(image)))

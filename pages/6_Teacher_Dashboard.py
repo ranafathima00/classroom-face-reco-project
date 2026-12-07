@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import pandas as pd
 import streamlit as st
 
 from auth import require_login
@@ -42,19 +43,35 @@ if active:
     )
     rows = [dict(r) for r in list_session_attendance(active["id"])]
     if rows:
-        st.dataframe(
-            [
-                {
-                    "Roll": r["roll_number"],
-                    "Name": r["name"],
-                    "Status": "Left Early" if r["left_early"] else r["status"],
-                    "Last seen": r["last_seen"],
-                }
-                for r in rows
-            ],
-            hide_index=True,
-            width="stretch",
-        )
+        counts = {"Present": 0, "Late": 0, "Left Early": 0, "Absent": 0}
+        for r in rows:
+            if r["left_early"]:
+                counts["Left Early"] += 1
+            elif r["status"] in counts:
+                counts[r["status"]] += 1
+            else:
+                counts["Absent"] += 1
+        chart_col, list_col = st.columns([1, 2])
+        with chart_col:
+            st.caption("Live attendance breakdown")
+            chart = pd.DataFrame(
+                {"Students": list(counts.values())}, index=list(counts.keys())
+            )
+            st.bar_chart(chart, height=220)
+        with list_col:
+            st.dataframe(
+                [
+                    {
+                        "Roll": r["roll_number"],
+                        "Name": r["name"],
+                        "Status": "Left Early" if r["left_early"] else r["status"],
+                        "Last seen": r["last_seen"],
+                    }
+                    for r in rows
+                ],
+                hide_index=True,
+                width="stretch",
+            )
 else:
     st.info("No active class session. Start one in Phase 4 - Attendance.")
 
@@ -64,14 +81,18 @@ st.divider()
 # Notifications
 # ---------------------------------------------------------------------------
 st.subheader("Instant notifications")
-unread = count_unread_notifications()
-n1, n2 = st.columns([1, 3])
+unread = count_unread_notifications(audience="teacher")
+n1, n2, n3 = st.columns([1, 2, 2])
 n1.metric("Unread alerts", unread)
 if unread and n2.button("Mark all as read"):
-    mark_notifications_read()
+    mark_notifications_read(audience="teacher")
+    st.rerun()
+if n3.button("Refresh now"):
     st.rerun()
 
-notifications = [dict(r) for r in list_notifications(limit=25)]
+notifications = [
+    dict(r) for r in list_notifications(limit=25, audience="teacher")
+]
 if notifications:
     st.dataframe(
         [
@@ -115,22 +136,22 @@ with left:
         st.caption("No unknown faces detected.")
 
 with right:
-    st.subheader("Recent events")
+    st.subheader("Activity timeline")
     if active:
         events = [dict(r) for r in list_session_events(active["id"], limit=25)]
         if events:
-            st.dataframe(
-                [
-                    {
-                        "Time": e["event_time"],
-                        "Student": f"{e['name']} ({e['roll_number']})",
-                        "Event": e["event_type"],
-                    }
-                    for e in events
-                ],
-                hide_index=True,
-                width="stretch",
-            )
+            icons = {
+                "ENTRY": "🟢",
+                "RETURN": "🔵",
+                "EXIT_ALERT": "🟠",
+                "CLASS_END": "🔴",
+            }
+            for event in events:
+                icon = icons.get(event["event_type"], "⚪")
+                st.markdown(
+                    f"{icon} `{event['event_time']}` **{event['name']}** "
+                    f"({event['roll_number']}) - {event['event_type']}"
+                )
         else:
             st.caption("No events in this session yet.")
     else:
@@ -146,7 +167,10 @@ st.markdown(
     "- [Attendance](/Phase4_Attendance)\n"
     "- [Exit alerts](/Phase6_ExitAlerts)\n"
     "- [Reports](/Phase7_Report)\n"
-    "- [Analytics](/Analytics)"
+    "- [Analytics](/Analytics)\n"
+    "- [Privacy and consent](/Privacy)\n"
+    "- [Notifications](/Notifications)\n"
+    "- [Security](/Security)"
 )
 
 st.caption(f"Signed in as {user['username']} ({user['role']}) - {datetime.now().strftime('%Y-%m-%d %H:%M')}")

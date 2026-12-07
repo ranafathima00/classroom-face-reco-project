@@ -21,6 +21,7 @@ import streamlit as st
 from PIL import Image
 
 from auth import require_login
+from biometrics import encrypt_face_files, load_face_image
 from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
@@ -184,6 +185,32 @@ with details_col:
         help="Letters, numbers, '-' and '_' only.",
     )
     class_name = st.text_input("Class *", key="class_input")
+    guardian_name = st.text_input(
+        "Guardian name",
+        key="guardian_name_input",
+        help="Used on parent notifications (Phase 9).",
+    )
+    guardian_contact = st.text_input(
+        "Guardian email or phone",
+        key="guardian_contact_input",
+        help=(
+            "An email address enables email delivery when SMTP is configured. "
+            "A phone number is stored for SMS integration."
+        ),
+    )
+    student_contact = st.text_input(
+        "Student email or phone",
+        key="student_contact_input",
+        help="Optional. Absent alerts are also sent to the student when set.",
+    )
+    consent_given = st.checkbox(
+        "Guardian/student consents to face-data storage *",
+        key="consent_input",
+        help=(
+            "Required. Consent can be withdrawn on the Privacy page, which "
+            "deletes the student's face photos."
+        ),
+    )
     target = st.number_input(
         "Photos needed",
         min_value=MIN_PHOTOS,
@@ -200,10 +227,19 @@ with details_col:
         st.write("Captured face crops:")
         gallery = st.columns(5)
         for index, path in enumerate(st.session_state.captured_paths):
-            gallery[index % 5].image(str(path), caption=path.name, width=110)
+            preview = load_face_image(path)
+            if preview is not None:
+                gallery[index % 5].image(
+                    preview, channels="BGR", caption=path.name, width=110
+                )
 
     st.subheader("3. Save")
-    can_save = captured >= MIN_PHOTOS and bool(name.strip()) and bool(class_name.strip())
+    can_save = (
+        captured >= MIN_PHOTOS
+        and bool(name.strip())
+        and bool(class_name.strip())
+        and consent_given
+    )
     if st.button("Save student", disabled=not can_save):
         try:
             clean_roll = normalise_roll_number(roll)
@@ -217,8 +253,17 @@ with details_col:
 
         try:
             student_id = save_registration(
-                name.strip(), clean_roll, class_name.strip(), st.session_state.captured_paths
+                name.strip(),
+                clean_roll,
+                class_name.strip(),
+                st.session_state.captured_paths,
+                guardian_name=guardian_name,
+                guardian_contact=guardian_contact,
+                student_contact=student_contact,
+                consent_given=consent_given,
+                consent_note="Recorded during browser registration",
             )
+            encrypt_face_files(st.session_state.captured_paths)
         except sqlite3.IntegrityError:
             remove_captured_files()
             st.error("A student with this roll number already exists. No photos were kept.")

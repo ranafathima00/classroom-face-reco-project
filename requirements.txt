@@ -5,6 +5,15 @@ numpy>=1.26,<3
 streamlit>=1.40,<2
 reportlab>=4.0,<6
 
+# Phase 7-9: encryption, 2FA, QR codes, tests
+cryptography>=42,<52
+pyotp>=2.9,<3
+qrcode>=7.4,<9
+pytest>=8,<10
+
+# MySQL backend (optional; SQLite is the tested default)
+PyMySQL>=1.1,<2
+
 # face-recognition was tried in Phase 2 but dlib could not build on this
 # Python 3.13 Windows setup (needs Visual C++). We use OpenCV LBPH instead.
 # PyInstaller is only needed to rebuild ClassroomAttendanceLauncher.exe.

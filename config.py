@@ -16,7 +16,29 @@ import re
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 FACE_DIR = DATA_DIR / "faces"
-DB_PATH = DATA_DIR / "attendance.db"
+# Tests can point this at a temporary file with ATTENDANCE_DB.
+DB_PATH = Path(os.environ.get("ATTENDANCE_DB") or (DATA_DIR / "attendance.db"))
+
+# Encrypted biometric storage: face crops are encrypted at rest with Fernet.
+# Delete data/face_key.key together with the photos to destroy the gallery.
+FACE_KEY_PATH = DATA_DIR / "face_key.key"
+ENCRYPT_BIOMETRICS = os.environ.get("ENCRYPT_BIOMETRICS", "1") not in ("0", "false", "False")
+
+# Consent / retention defaults (days). 0 means "keep until withdrawn".
+RETENTION_DAYS = int(os.environ.get("BIOMETRIC_RETENTION_DAYS", "365"))
+
+# Login protection.
+MAX_LOGIN_ATTEMPTS = int(os.environ.get("MAX_LOGIN_ATTEMPTS", "5"))
+LOGIN_WINDOW_MINUTES = int(os.environ.get("LOGIN_WINDOW_MINUTES", "10"))
+LOCK_MINUTES = int(os.environ.get("LOCK_MINUTES", "5"))
+TOTP_ISSUER = "ClassroomFaceAttendance"
+
+# Optional email delivery for parent notifications (blank = in-app only).
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 
 # Database backend. "sqlite" is the default and is fully tested on this laptop.
 # Set the environment variable DB_BACKEND=mysql to use MySQL instead (see

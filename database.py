@@ -12,7 +12,17 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from config import BASE_DIR, DB_BACKEND, DB_PATH, DATA_DIR, relative_to_base
+from config import (
+    BASE_DIR,
+    DB_BACKEND,
+    DB_PATH,
+    DATA_DIR,
+    LOCK_MINUTES,
+    LOGIN_WINDOW_MINUTES,
+    MAX_LOGIN_ATTEMPTS,
+    absolute_from_relative,
+    relative_to_base,
+)
 
 
 @contextmanager
@@ -53,7 +63,14 @@ def init_db() -> None:
                 name        TEXT NOT NULL,
                 roll_number TEXT NOT NULL UNIQUE,
                 class_name  TEXT NOT NULL,
-                created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                guardian_name    TEXT,
+                guardian_contact TEXT,
+                student_contact  TEXT,
+                consent_given    INTEGER NOT NULL DEFAULT 0,
+                consent_at       TEXT,
+                consent_note     TEXT,
+                biometric_deleted_at TEXT
             );
 
             CREATE TABLE IF NOT EXISTS face_images (
@@ -120,7 +137,13 @@ def init_db() -> None:
                 password_hash TEXT NOT NULL,
                 role          TEXT NOT NULL DEFAULT 'teacher'
                               CHECK(role IN ('admin','teacher')),
-                created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                totp_secret   TEXT,
+                totp_enabled  INTEGER NOT NULL DEFAULT 0,
+                last_login_at TEXT,
+                last_login_ip TEXT,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until  TEXT
             );
 
             -- Instant notifications shown on the teacher dashboard
@@ -130,7 +153,12 @@ def init_db() -> None:
                 event_type TEXT NOT NULL,
                 message    TEXT NOT NULL,
                 is_read    INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                audience   TEXT NOT NULL DEFAULT 'teacher',
+                student_id INTEGER,
+                channel    TEXT NOT NULL DEFAULT 'in_app',
+                status     TEXT NOT NULL DEFAULT 'new',
+                recipient  TEXT
             );
 
             -- Break management
@@ -157,6 +185,37 @@ def init_db() -> None:
                 ON unknown_faces(session_id, id);
             CREATE INDEX IF NOT EXISTS idx_breaks_session
                 ON session_breaks(session_id, id);
+
+            -- Login attempt log (suspicious login detection)
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                username     TEXT NOT NULL,
+                success      INTEGER NOT NULL DEFAULT 0,
+                ip           TEXT,
+                user_agent   TEXT,
+                attempted_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_login_attempts
+                ON login_attempts(username, attempted_at);
+
+            -- Consent / biometric deletion history
+            CREATE TABLE IF NOT EXISTS consent_events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                action     TEXT NOT NULL,
+                event_time TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                note       TEXT
+            );
+
+            -- Security / admin audit trail
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                username   TEXT,
+                action     TEXT NOT NULL,
+                detail     TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
             """
         )
 
@@ -169,6 +228,62 @@ def init_db() -> None:
                 "ALTER TABLE attendance ADD COLUMN left_early INTEGER NOT NULL DEFAULT 0"
             )
             conn.execute("ALTER TABLE attendance ADD COLUMN left_early_at TEXT")
+
+        # Privacy / consent columns on students.
+        student_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(students)")
+        }
+        student_new_columns = {
+            "guardian_name": "TEXT",
+            "guardian_contact": "TEXT",
+            "student_contact": "TEXT",
+            "consent_given": "INTEGER NOT NULL DEFAULT 0",
+            "consent_at": "TEXT",
+            "consent_note": "TEXT",
+            "biometric_deleted_at": "TEXT",
+        }
+        for column, definition in student_new_columns.items():
+            if column not in student_columns:
+                conn.execute(f"ALTER TABLE students ADD COLUMN {column} {definition}")
+        if "consent_given" not in student_columns:
+            # Existing rows predate consent tracking: keep the demo working but
+            # flag them as legacy so an admin can review them on the Privacy page.
+            conn.execute(
+                "UPDATE students SET consent_given = 1, "
+                "consent_note = 'Legacy registration - consent to be confirmed' "
+                "WHERE consent_given = 0"
+            )
+
+        # Security columns on users.
+        user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+        user_new_columns = {
+            "totp_secret": "TEXT",
+            "totp_enabled": "INTEGER NOT NULL DEFAULT 0",
+            "last_login_at": "TEXT",
+            "last_login_ip": "TEXT",
+            "failed_attempts": "INTEGER NOT NULL DEFAULT 0",
+            "locked_until": "TEXT",
+        }
+        for column, definition in user_new_columns.items():
+            if column not in user_columns:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+
+        # Notification routing columns.
+        notification_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(notifications)")
+        }
+        notification_new_columns = {
+            "audience": "TEXT NOT NULL DEFAULT 'teacher'",
+            "student_id": "INTEGER",
+            "channel": "TEXT NOT NULL DEFAULT 'in_app'",
+            "status": "TEXT NOT NULL DEFAULT 'new'",
+            "recipient": "TEXT",
+        }
+        for column, definition in notification_new_columns.items():
+            if column not in notification_columns:
+                conn.execute(
+                    f"ALTER TABLE notifications ADD COLUMN {column} {definition}"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -187,20 +302,40 @@ def save_registration(
     roll_number: str,
     class_name: str,
     image_paths: list[Path],
+    guardian_name: str = "",
+    guardian_contact: str = "",
+    consent_given: bool = False,
+    consent_note: str = "",
+    student_contact: str = "",
 ) -> int:
     """Save the student and all face image paths in ONE transaction.
 
     If anything fails (for example duplicate roll number), nothing is saved.
+    Consent is stored so the privacy page can show who agreed and when.
     """
     relative_paths = [relative_to_base(path) for path in image_paths]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with db_connection() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO students (name, roll_number, class_name)
-            VALUES (?, ?, ?)
+            INSERT INTO students (
+                name, roll_number, class_name, guardian_name, guardian_contact,
+                student_contact, consent_given, consent_at, consent_note
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (name.strip(), roll_number.strip(), class_name.strip()),
+            (
+                name.strip(),
+                roll_number.strip(),
+                class_name.strip(),
+                guardian_name.strip(),
+                guardian_contact.strip(),
+                student_contact.strip(),
+                1 if consent_given else 0,
+                now if consent_given else None,
+                (consent_note or "").strip(),
+            ),
         )
         student_id = cursor.lastrowid
 
@@ -211,6 +346,14 @@ def save_registration(
             """,
             [(student_id, path) for path in relative_paths],
         )
+        if consent_given:
+            conn.execute(
+                """
+                INSERT INTO consent_events (student_id, action, event_time, note)
+                VALUES (?, 'CONSENT_GIVEN', ?, ?)
+                """,
+                (student_id, now, (consent_note or "").strip()),
+            )
         return student_id
 
 
@@ -221,7 +364,10 @@ def list_students():
             """
             SELECT s.id, s.name, s.roll_number, s.class_name,
                    COUNT(f.id) AS photo_count,
-                   s.created_at
+                   s.created_at,
+                   s.guardian_name, s.guardian_contact, s.student_contact,
+                   s.consent_given, s.consent_at, s.consent_note,
+                   s.biometric_deleted_at
             FROM students s
             LEFT JOIN face_images f ON f.student_id = s.id
             GROUP BY s.id
@@ -237,6 +383,211 @@ def count_face_images(student_id: int) -> int:
             (student_id,),
         ).fetchone()
         return row["n"]
+
+
+# ---------------------------------------------------------------------------
+# Privacy: consent, withdrawal, retention and biometric deletion
+# ---------------------------------------------------------------------------
+def get_consent_overview():
+    """Students with consent state, guardian contact and photo count."""
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT
+                s.id, s.name, s.roll_number, s.class_name,
+                s.guardian_name, s.guardian_contact, s.student_contact,
+                s.consent_given, s.consent_at, s.consent_note,
+                s.biometric_deleted_at,
+                COUNT(f.id) AS photo_count
+            FROM students s
+            LEFT JOIN face_images f ON f.student_id = s.id
+            GROUP BY s.id
+            ORDER BY s.consent_given, s.class_name, s.roll_number
+            """
+        ).fetchall()
+
+
+def update_student_contacts(
+    student_id: int,
+    guardian_name: str = "",
+    guardian_contact: str = "",
+    student_contact: str = "",
+    username: str = "",
+) -> None:
+    """Update guardian/student contact details used by notifications."""
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT name, roll_number FROM students WHERE id = ?", (student_id,)
+        ).fetchone()
+        if student is None:
+            raise ValueError("Student not found.")
+        conn.execute(
+            """
+            UPDATE students
+            SET guardian_name = ?, guardian_contact = ?, student_contact = ?
+            WHERE id = ?
+            """,
+            (
+                (guardian_name or "").strip(),
+                (guardian_contact or "").strip(),
+                (student_contact or "").strip(),
+                student_id,
+            ),
+        )
+        _write_audit(
+            conn,
+            username,
+            "CONTACTS_UPDATED",
+            f"{student['name']} ({student['roll_number']})",
+        )
+
+
+def record_consent(student_id: int, note: str = "", username: str = "") -> None:
+    """Record (or re-record) consent for a student."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT name FROM students WHERE id = ?", (student_id,)
+        ).fetchone()
+        if student is None:
+            raise ValueError("Student not found.")
+        conn.execute(
+            """
+            UPDATE students
+            SET consent_given = 1, consent_at = ?, consent_note = ?,
+                biometric_deleted_at = NULL
+            WHERE id = ?
+            """,
+            (now, (note or "").strip(), student_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO consent_events (student_id, action, event_time, note)
+            VALUES (?, 'CONSENT_GIVEN', ?, ?)
+            """,
+            (student_id, now, (note or "").strip()),
+        )
+        _write_audit(
+            conn, username, "CONSENT_GIVEN", f"{student['name']} (id {student_id})"
+        )
+
+
+def withdraw_consent(student_id: int, note: str = "", username: str = "") -> dict:
+    """Withdraw consent and delete the student's biometric photos.
+
+    Attendance records are kept (they are not biometric data), but the face
+    gallery is removed and the LBPH model must be rebuilt.
+    """
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    deleted_files = 0
+    missing_files = 0
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT name, roll_number FROM students WHERE id = ?", (student_id,)
+        ).fetchone()
+        if student is None:
+            raise ValueError("Student not found.")
+
+        photos = conn.execute(
+            "SELECT file_path FROM face_images WHERE student_id = ?", (student_id,)
+        ).fetchall()
+        for photo in photos:
+            path = absolute_from_relative(photo["file_path"])
+            try:
+                if path.exists():
+                    path.unlink()
+                    deleted_files += 1
+                else:
+                    missing_files += 1
+            except OSError:
+                missing_files += 1
+
+        conn.execute("DELETE FROM face_images WHERE student_id = ?", (student_id,))
+        conn.execute(
+            """
+            UPDATE students
+            SET consent_given = 0, biometric_deleted_at = ?, consent_note = ?
+            WHERE id = ?
+            """,
+            (now, (note or "").strip(), student_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO consent_events (student_id, action, event_time, note)
+            VALUES (?, 'CONSENT_WITHDRAWN', ?, ?)
+            """,
+            (student_id, now, (note or "").strip()),
+        )
+        _write_audit(
+            conn,
+            username,
+            "BIOMETRICS_DELETED",
+            f"{student['name']} ({student['roll_number']}): {deleted_files} files",
+        )
+    return {
+        "name": student["name"],
+        "roll_number": student["roll_number"],
+        "deleted_files": deleted_files,
+        "missing_files": missing_files,
+        "at": now,
+    }
+
+
+def purge_expired_biometrics(days: int, username: str = "") -> list[dict]:
+    """Delete biometrics for consents older than `days`. Returns a report list."""
+    if days <= 0:
+        raise ValueError("Retention days must be greater than zero.")
+    cutoff = (datetime.now() - timedelta(days=int(days))).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.name, s.roll_number
+            FROM students s
+            WHERE s.consent_given = 1
+              AND s.consent_at IS NOT NULL
+              AND s.consent_at < ?
+              AND EXISTS (SELECT 1 FROM face_images f WHERE f.student_id = s.id)
+            ORDER BY s.consent_at
+            """,
+            (cutoff,),
+        ).fetchall()
+
+    reports = []
+    for row in rows:
+        reports.append(
+            withdraw_consent(
+                row["id"],
+                note=f"Retention limit reached ({days} days)",
+                username=username,
+            )
+        )
+    return reports
+
+
+def list_consent_events(student_id: int | None = None, limit: int = 100):
+    with db_connection() as conn:
+        if student_id is None:
+            return conn.execute(
+                """
+                SELECT e.event_time, e.action, e.note, s.name, s.roll_number
+                FROM consent_events e
+                JOIN students s ON s.id = e.student_id
+                ORDER BY e.id DESC LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return conn.execute(
+            """
+            SELECT e.event_time, e.action, e.note, s.name, s.roll_number
+            FROM consent_events e
+            JOIN students s ON s.id = e.student_id
+            WHERE e.student_id = ?
+            ORDER BY e.id DESC LIMIT ?
+            """,
+            (student_id, int(limit)),
+        ).fetchall()
 
 
 def delete_student(student_id: int) -> dict:
@@ -358,7 +709,8 @@ def mark_left_early(session_id: int, roll_number: str, when: str | None = None) 
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id, a.first_seen, a.left_early, s.name, s.roll_number
+            SELECT a.id, a.first_seen, a.left_early, s.id AS student_id,
+                   s.name, s.roll_number
             FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ?
@@ -386,6 +738,13 @@ def mark_left_early(session_id: int, roll_number: str, when: str | None = None) 
             (row["id"], when, message),
         )
         _push(conn, session_id, "LEFT_EARLY", message)
+        _push_parent(
+            conn,
+            row["student_id"],
+            session_id,
+            "LEFT_EARLY",
+            f"{row['name']} left class early at {when} and has not returned.",
+        )
         return {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
 
 
@@ -400,7 +759,7 @@ def finalize_session(session_id: int, when: str | None = None) -> list[dict]:
     with db_connection() as conn:
         rows = conn.execute(
             """
-            SELECT a.id, s.name, s.roll_number
+            SELECT a.id, s.id AS student_id, s.name, s.roll_number
             FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ?
@@ -452,6 +811,13 @@ def finalize_session(session_id: int, when: str | None = None) -> list[dict]:
                 (row["id"], when, message),
             )
             _push(conn, session_id, "LEFT_EARLY", message)
+            _push_parent(
+                conn,
+                row["student_id"],
+                session_id,
+                "LEFT_EARLY",
+                f"{row['name']} did not return before class ended.",
+            )
             flagged.append(
                 {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
             )
@@ -471,6 +837,43 @@ def end_session(session_id: int) -> list[dict]:
             """,
             (session_id,),
         )
+        # Notify guardians, students and teachers of students who never
+        # showed up at all.
+        absentees = conn.execute(
+            """
+            SELECT s.id AS student_id, s.name, s.roll_number
+            FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ? AND a.first_seen IS NULL
+            """,
+            (session_id,),
+        ).fetchall()
+        for row in absentees:
+            absent_message = (
+                f"{row['name']} ({row['roll_number']}) was marked absent "
+                "for this class session."
+            )
+            _push(
+                conn,
+                session_id,
+                "ABSENT",
+                absent_message,
+                audience="teacher",
+            )
+            _push_parent(
+                conn,
+                row["student_id"],
+                session_id,
+                "ABSENT",
+                absent_message,
+            )
+            _push_student(
+                conn,
+                row["student_id"],
+                session_id,
+                "ABSENT",
+                absent_message,
+            )
         _push(conn, session_id, "SESSION_ENDED", "Class session ended")
     return flagged
 
@@ -518,7 +921,8 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id, a.status, a.first_seen, s.name, s.roll_number
+            SELECT a.id, a.status, a.first_seen, s.id AS student_id,
+                   s.name, s.roll_number
             FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ?
@@ -558,6 +962,13 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
                     session_id,
                     "LATE_ARRIVAL",
                     f"{row['name']} ({row['roll_number']}) arrived late at {seen_time}",
+                )
+                _push_parent(
+                    conn,
+                    row["student_id"],
+                    session_id,
+                    "LATE_ARRIVAL",
+                    f"{row['name']} arrived late to class at {seen_time}.",
                 )
             return {"name": row["name"], "roll_number": row["roll_number"], "status": status, "first_time": True, "returned": False}
 
@@ -624,7 +1035,7 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id, s.name FROM attendance a
+            SELECT a.id, s.id AS student_id, s.name FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ? AND a.first_seen IS NOT NULL
             """,
@@ -652,6 +1063,13 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
             session_id,
             "EXIT_ALERT",
             f"{row['name']} ({roll_number}) missing since {missing_since}",
+        )
+        _push_parent(
+            conn,
+            row["student_id"],
+            session_id,
+            "EXIT_ALERT",
+            f"{row['name']} has been missing from class since {missing_since}.",
         )
         return True
 
@@ -887,7 +1305,8 @@ def reset_password(username: str, new_password: str, role: str = "admin") -> str
             )
             return "created"
         conn.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?",
+            "UPDATE users SET password_hash = ?, failed_attempts = 0, "
+            "locked_until = NULL WHERE id = ?",
             (_hash_password(new_password.strip()), row["id"]),
         )
         return "updated"
@@ -915,7 +1334,11 @@ def create_user(username: str, password: str, role: str = "teacher") -> int:
 def list_users():
     with db_connection() as conn:
         return conn.execute(
-            "SELECT id, username, role, created_at FROM users ORDER BY username"
+            """
+            SELECT id, username, role, created_at, totp_enabled,
+                   last_login_at, last_login_ip
+            FROM users ORDER BY username
+            """
         ).fetchall()
 
 
@@ -933,39 +1356,558 @@ def delete_user(user_id: int) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Notifications (instant alerts shown on the teacher dashboard)
+# Audit log and login protection (2FA, lockout, suspicious logins)
 # ---------------------------------------------------------------------------
-def _push(conn, session_id, event_type: str, message: str) -> None:
+def _write_audit(conn, username, action: str, detail: str = "") -> None:
     conn.execute(
-        "INSERT INTO notifications (session_id, event_type, message) VALUES (?, ?, ?)",
-        (session_id, event_type, message),
+        "INSERT INTO audit_log (username, action, detail) VALUES (?, ?, ?)",
+        ((username or "").strip() or None, action, detail),
     )
 
 
-def push_notification(session_id, event_type: str, message: str) -> None:
+def write_audit(username, action: str, detail: str = "") -> None:
     with db_connection() as conn:
-        _push(conn, session_id, event_type, message)
+        _write_audit(conn, username, action, detail)
 
 
-def list_notifications(unread_only: bool = False, limit: int = 25):
-    query = "SELECT * FROM notifications"
-    if unread_only:
-        query += " WHERE is_read = 0"
+def list_audit_log(limit: int = 100):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT created_at, username, action, detail FROM audit_log "
+            "ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+
+
+def _public_user(row) -> dict:
+    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+
+
+def _now_pair():
+    now_dt = datetime.now()
+    return now_dt, now_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _record_failed_attempt(conn, username: str, ip: str, user_agent: str) -> None:
+    _, now = _now_pair()
+    conn.execute(
+        """
+        INSERT INTO login_attempts (username, success, ip, user_agent, attempted_at)
+        VALUES (?, 0, ?, ?, ?)
+        """,
+        (username, ip, user_agent, now),
+    )
+
+
+def attempt_login(username: str, password: str, ip: str = "", user_agent: str = "") -> dict:
+    """Password + lockout check. Returns a status dict.
+
+    status is one of: ok, invalid, locked, totp_required.
+    """
+    username = (username or "").strip()
+    password = (password or "").strip()
+    now_dt, now = _now_pair()
+
+    with db_connection() as conn:
+        user = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (username,)
+        ).fetchone()
+
+        if user is not None and user["locked_until"] and user["locked_until"] > now:
+            _record_failed_attempt(conn, username, ip, user_agent)
+            return {"status": "locked", "locked_until": user["locked_until"]}
+
+        if user is None or not _check_password(password, user["password_hash"]):
+            _record_failed_attempt(conn, username, ip, user_agent)
+            if user is None:
+                return {"status": "invalid"}
+
+            window_cutoff = (
+                now_dt - timedelta(minutes=LOGIN_WINDOW_MINUTES)
+            ).strftime("%Y-%m-%d %H:%M:%S")
+            failures = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM login_attempts
+                WHERE username = ? AND success = 0 AND attempted_at >= ?
+                """,
+                (username, window_cutoff),
+            ).fetchone()["c"]
+            conn.execute(
+                "UPDATE users SET failed_attempts = ? WHERE id = ?",
+                (failures, user["id"]),
+            )
+
+            if failures >= MAX_LOGIN_ATTEMPTS:
+                lock_until = (
+                    now_dt + timedelta(minutes=LOCK_MINUTES)
+                ).strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    "UPDATE users SET locked_until = ?, failed_attempts = ? WHERE id = ?",
+                    (lock_until, failures, user["id"]),
+                )
+                _push(
+                    conn,
+                    None,
+                    "SUSPICIOUS_LOGIN",
+                    f"Account '{username}' locked after {failures} failed logins. "
+                    f"Locked until {lock_until}.",
+                    audience="admin",
+                )
+                _write_audit(
+                    conn,
+                    username,
+                    "LOGIN_LOCKED",
+                    f"{failures} failures from {ip or 'unknown'}",
+                )
+                return {"status": "locked", "locked_until": lock_until}
+            return {"status": "invalid", "attempts_left": MAX_LOGIN_ATTEMPTS - failures}
+
+        if user["totp_enabled"]:
+            return {
+                "status": "totp_required",
+                "user_id": user["id"],
+                "username": user["username"],
+                "role": user["role"],
+            }
+
+    return record_successful_login(user["id"], ip, user_agent)
+
+
+def record_successful_login(user_id: int, ip: str = "", user_agent: str = "") -> dict:
+    """Log a successful login, reset counters and flag a new IP address."""
+    _, now = _now_pair()
+    with db_connection() as conn:
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if user is None:
+            return {"status": "invalid"}
+
+        suspicious = bool(
+            user["last_login_ip"] and ip and user["last_login_ip"] != ip
+        )
+        conn.execute(
+            """
+            INSERT INTO login_attempts (username, success, ip, user_agent, attempted_at)
+            VALUES (?, 1, ?, ?, ?)
+            """,
+            (user["username"], ip, user_agent, now),
+        )
+        conn.execute(
+            """
+            UPDATE users
+            SET failed_attempts = 0, locked_until = NULL,
+                last_login_at = ?, last_login_ip = ?
+            WHERE id = ?
+            """,
+            (now, ip, user_id),
+        )
+        _write_audit(
+            conn, user["username"], "LOGIN", f"ip={ip or 'unknown'}"
+        )
+        if suspicious:
+            _push(
+                conn,
+                None,
+                "SUSPICIOUS_LOGIN",
+                f"New login for '{user['username']}' from {ip} "
+                f"(previous {user['last_login_ip']}).",
+                audience="admin",
+            )
+
+    return {"status": "ok", "user": _public_user(user), "suspicious": suspicious}
+
+
+def verify_totp(user_id: int, code: str) -> bool:
+    """Check a 6-digit authenticator code for a user."""
+    import pyotp
+
+    code = (code or "").strip().replace(" ", "")
+    if not code.isdigit():
+        return False
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT totp_secret FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    if row is None or not row["totp_secret"]:
+        return False
+    return pyotp.TOTP(row["totp_secret"]).verify(code, valid_window=1)
+
+
+def enable_totp(user_id: int, secret: str, username: str = "") -> None:
+    if not (secret or "").strip():
+        raise ValueError("Missing 2FA secret.")
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?",
+            (secret.strip(), user_id),
+        )
+        _write_audit(conn, username, "2FA_ENABLED", f"user id {user_id}")
+
+
+def disable_totp(user_id: int, username: str = "") -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET totp_secret = NULL, totp_enabled = 0 WHERE id = ?",
+            (user_id,),
+        )
+        _write_audit(conn, username, "2FA_DISABLED", f"user id {user_id}")
+
+
+def get_user_security(user_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT id, username, role, totp_enabled, last_login_at,
+                   last_login_ip, failed_attempts, locked_until
+            FROM users WHERE id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+
+
+def list_login_attempts(limit: int = 100, failures_only: bool = False):
+    query = "SELECT * FROM login_attempts"
+    if failures_only:
+        query += " WHERE success = 0"
     query += " ORDER BY id DESC LIMIT ?"
     with db_connection() as conn:
         return conn.execute(query, (int(limit),)).fetchall()
 
 
-def count_unread_notifications() -> int:
-    with db_connection() as conn:
-        return conn.execute(
-            "SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0"
-        ).fetchone()["c"]
+# ---------------------------------------------------------------------------
+# Notifications (teacher alerts + parent/guardian messages)
+# ---------------------------------------------------------------------------
+def _push(
+    conn,
+    session_id,
+    event_type: str,
+    message: str,
+    audience: str = "teacher",
+    student_id=None,
+    channel: str = "in_app",
+    recipient=None,
+    status: str = "new",
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO notifications (
+            session_id, event_type, message, audience, student_id,
+            channel, recipient, status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            session_id,
+            event_type,
+            message,
+            audience,
+            student_id,
+            channel,
+            recipient,
+            status,
+        ),
+    )
 
 
-def mark_notifications_read() -> None:
+def _push_parent(
+    conn, student_id, session_id, event_type: str, message: str
+) -> str | None:
+    """Store a guardian message on the same connection. Returns channel."""
+    student = conn.execute(
+        "SELECT guardian_contact FROM students WHERE id = ?", (student_id,)
+    ).fetchone()
+    contact = (student["guardian_contact"] or "").strip() if student else ""
+    if not contact:
+        return None
+    channel = "email" if "@" in contact else "sms"
+    _push(
+        conn,
+        session_id,
+        event_type,
+        message,
+        audience="parent",
+        student_id=student_id,
+        channel=channel,
+        recipient=contact,
+    )
+    return channel
+
+
+def _push_student(
+    conn, student_id, session_id, event_type: str, message: str
+) -> str | None:
+    """Store a message for the student on the same connection. Returns channel."""
+    student = conn.execute(
+        "SELECT student_contact FROM students WHERE id = ?", (student_id,)
+    ).fetchone()
+    contact = (student["student_contact"] or "").strip() if student else ""
+    if not contact:
+        return None
+    channel = "email" if "@" in contact else "sms"
+    _push(
+        conn,
+        session_id,
+        event_type,
+        message,
+        audience="student",
+        student_id=student_id,
+        channel=channel,
+        recipient=contact,
+    )
+    return channel
+
+
+def push_student_notification(
+    student_id: int,
+    session_id,
+    event_type: str,
+    message: str,
+    recipient: str | None = None,
+) -> str | None:
+    """Send a message to the student. Returns the channel used, or None."""
     with db_connection() as conn:
-        conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
+        if recipient:
+            contact = recipient.strip()
+            channel = "email" if "@" in contact else "sms"
+            _push(
+                conn,
+                session_id,
+                event_type,
+                message,
+                audience="student",
+                student_id=student_id,
+                channel=channel,
+                recipient=contact,
+            )
+            return channel
+        return _push_student(conn, student_id, session_id, event_type, message)
+
+
+def push_notification(
+    session_id,
+    event_type: str,
+    message: str,
+    audience: str = "teacher",
+    student_id=None,
+    channel: str = "in_app",
+    recipient=None,
+) -> None:
+    with db_connection() as conn:
+        _push(
+            conn,
+            session_id,
+            event_type,
+            message,
+            audience=audience,
+            student_id=student_id,
+            channel=channel,
+            recipient=recipient,
+        )
+
+
+def push_parent_notification(
+    student_id: int,
+    session_id,
+    event_type: str,
+    message: str,
+    recipient: str | None = None,
+) -> str | None:
+    """Send a message to the guardian. Returns the channel used, or None.
+
+    No email/SMS provider is configured by default, so the message is stored
+    in-app (the Notifications page). If the guardian contact contains '@' it is
+    tagged as email so the optional SMTP sender can deliver it later.
+    """
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT name, guardian_contact FROM students WHERE id = ?", (student_id,)
+        ).fetchone()
+        if student is None:
+            return None
+        contact = (recipient or student["guardian_contact"] or "").strip()
+        if not contact and not recipient:
+            return None
+        channel = "email" if "@" in contact else ("sms" if contact else "in_app")
+        _push(
+            conn,
+            session_id,
+            event_type,
+            message,
+            audience="parent",
+            student_id=student_id,
+            channel=channel,
+            recipient=contact or None,
+        )
+        return channel
+
+
+def list_notifications(
+    unread_only: bool = False,
+    limit: int = 25,
+    audience: str | None = None,
+):
+    clauses = []
+    params = []
+    if unread_only:
+        clauses.append("is_read = 0")
+    if audience:
+        if audience == "teacher":
+            clauses.append("audience IN ('teacher', 'admin')")
+        else:
+            clauses.append("audience = ?")
+            params.append(audience)
+    query = "SELECT * FROM notifications"
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(int(limit))
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def count_unread_notifications(audience: str | None = None) -> int:
+    query = "SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0"
+    params = []
+    if audience:
+        if audience == "teacher":
+            query += " AND audience IN ('teacher', 'admin')"
+        else:
+            query += " AND audience = ?"
+            params.append(audience)
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchone()["c"]
+
+
+def mark_notifications_read(audience: str | None = None) -> None:
+    query = "UPDATE notifications SET is_read = 1 WHERE is_read = 0"
+    params = []
+    if audience:
+        if audience == "teacher":
+            query += " AND audience IN ('teacher', 'admin')"
+        else:
+            query += " AND audience = ?"
+            params.append(audience)
+    with db_connection() as conn:
+        conn.execute(query, params)
+
+
+def generate_daily_summary(day: str | None = None, force: bool = False) -> dict:
+    """Create a teacher summary and one parent summary per student for a day."""
+    day = day or datetime.now().strftime("%Y-%m-%d")
+
+    with db_connection() as conn:
+        sessions = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM class_sessions WHERE date(start_time) = date(?)
+            """,
+            (day,),
+        ).fetchone()["n"]
+
+        totals = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) IN ('Present','Late') THEN 1 ELSE 0 END) AS present,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Late' THEN 1 ELSE 0 END) AS late,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Absent' THEN 1 ELSE 0 END) AS absent,
+                SUM(a.left_early) AS left_early
+            FROM attendance a
+            JOIN class_sessions cs ON cs.id = a.session_id
+            WHERE date(cs.start_time) = date(?)
+            """,
+            (day,),
+        ).fetchone()
+
+        total = totals["total"] or 0
+        present = totals["present"] or 0
+        late = totals["late"] or 0
+        absent = totals["absent"] or 0
+        left_early = totals["left_early"] or 0
+        pct = round((present / total) * 100, 1) if total else 0.0
+
+        already = conn.execute(
+            """
+            SELECT id FROM notifications
+            WHERE event_type = 'DAILY_SUMMARY' AND audience = 'teacher'
+              AND created_at LIKE ?
+            LIMIT 1
+            """,
+            (f"{day}%",),
+        ).fetchone()
+        if already is None or force:
+            _push(
+                conn,
+                None,
+                "DAILY_SUMMARY",
+                f"Daily summary {day}: {sessions} session(s), "
+                f"{present}/{total} attended ({pct}%), late {late}, "
+                f"absent {absent}, left early {left_early}.",
+                audience="teacher",
+            )
+
+        per_student = conn.execute(
+            """
+            SELECT
+                s.id, s.name, s.guardian_contact,
+                COUNT(a.id) AS sessions,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) IN ('Present','Late') THEN 1 ELSE 0 END) AS attended,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Late' THEN 1 ELSE 0 END) AS late,
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Absent' THEN 1 ELSE 0 END) AS absent,
+                SUM(a.left_early) AS left_early
+            FROM attendance a
+            JOIN class_sessions cs ON cs.id = a.session_id
+            JOIN students s ON s.id = a.student_id
+            WHERE date(cs.start_time) = date(?)
+            GROUP BY s.id
+            ORDER BY s.roll_number
+            """,
+            (day,),
+        ).fetchall()
+
+        parent_count = 0
+        for row in per_student:
+            if not row["guardian_contact"]:
+                continue
+            exists = conn.execute(
+                """
+                SELECT id FROM notifications
+                WHERE event_type = 'DAILY_SUMMARY' AND audience = 'parent'
+                  AND student_id = ? AND created_at LIKE ?
+                LIMIT 1
+                """,
+                (row["id"], f"{day}%"),
+            ).fetchone()
+            if exists is not None and not force:
+                continue
+            message = (
+                f"Daily summary for {row['name']} on {day}: attended "
+                f"{row['attended'] or 0}/{row['sessions'] or 0} session(s), "
+                f"late {row['late'] or 0}, absent {row['absent'] or 0}, "
+                f"left early {row['left_early'] or 0}."
+            )
+            contact = row["guardian_contact"].strip()
+            _push(
+                conn,
+                None,
+                "DAILY_SUMMARY",
+                message,
+                audience="parent",
+                student_id=row["id"],
+                channel="email" if "@" in contact else "sms",
+                recipient=contact,
+            )
+            parent_count += 1
+
+    return {
+        "day": day,
+        "sessions": sessions,
+        "total": total,
+        "present": present,
+        "late": late,
+        "absent": absent,
+        "left_early": left_early,
+        "attendance_pct": pct,
+        "parent_messages": parent_count,
+    }
 
 
 # ---------------------------------------------------------------------------

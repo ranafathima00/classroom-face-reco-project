@@ -13,6 +13,10 @@ data/faces/*
 data/lbph_model.yml
 data/lbph_labels.json
 
+# Encryption key and backups contain biometric data - never commit
+data/face_key.key
+data/backups/
+
 # PyInstaller build output
 build_launcher/
 *.spec

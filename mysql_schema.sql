@@ -16,7 +16,14 @@ CREATE TABLE IF NOT EXISTS students (
     name        VARCHAR(120) NOT NULL,
     roll_number VARCHAR(50) NOT NULL UNIQUE,
     class_name  VARCHAR(80) NOT NULL,
-    created_at  VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))
+    created_at  VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    guardian_name         VARCHAR(120),
+    guardian_contact      VARCHAR(160),
+    student_contact       VARCHAR(160),
+    consent_given         TINYINT NOT NULL DEFAULT 0,
+    consent_at            VARCHAR(19),
+    consent_note          TEXT,
+    biometric_deleted_at  VARCHAR(19)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS face_images (
@@ -90,7 +97,13 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     role          VARCHAR(10) NOT NULL DEFAULT 'teacher'
                   CHECK (role IN ('admin','teacher')),
-    created_at    VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))
+    created_at    VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    totp_secret   VARCHAR(64),
+    totp_enabled  TINYINT NOT NULL DEFAULT 0,
+    last_login_at VARCHAR(19),
+    last_login_ip VARCHAR(64),
+    failed_attempts INT NOT NULL DEFAULT 0,
+    locked_until  VARCHAR(19)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -100,7 +113,46 @@ CREATE TABLE IF NOT EXISTS notifications (
     message    TEXT NOT NULL,
     is_read    TINYINT NOT NULL DEFAULT 0,
     created_at VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
-    KEY idx_notifications_read (is_read, id)
+    audience   VARCHAR(20) NOT NULL DEFAULT 'teacher',
+    student_id INT,
+    channel    VARCHAR(20) NOT NULL DEFAULT 'in_app',
+    status     VARCHAR(20) NOT NULL DEFAULT 'new',
+    recipient  VARCHAR(160),
+    KEY idx_notifications_read (is_read, id),
+    KEY idx_notifications_audience (audience, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Login attempt log (suspicious login detection)
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id           INT AUTO_INCREMENT PRIMARY KEY,
+    username     VARCHAR(80) NOT NULL,
+    success      TINYINT NOT NULL DEFAULT 0,
+    ip           VARCHAR(64),
+    user_agent   VARCHAR(255),
+    attempted_at VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    KEY idx_login_attempts (username, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Consent / biometric deletion history
+CREATE TABLE IF NOT EXISTS consent_events (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    action     VARCHAR(40) NOT NULL,
+    event_time VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    note       TEXT,
+    KEY idx_consent_student (student_id),
+    CONSTRAINT fk_consent_student FOREIGN KEY (student_id)
+        REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Security / admin audit trail
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    username   VARCHAR(80),
+    action     VARCHAR(60) NOT NULL,
+    detail     TEXT,
+    created_at VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    KEY idx_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS session_breaks (
