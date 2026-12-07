@@ -49,8 +49,12 @@ if active:
         f"({active['start_time']} to {active['end_time']}, late limit {active['late_limit_minutes']} min)"
     )
     if st.button("End class session"):
-        end_session(active["id"])
-        st.success("Session ended. Alerts/marking should stop for ended sessions.")
+        flagged = end_session(active["id"])
+        message = "Session ended. Alerts/marking should stop for ended sessions."
+        if flagged:
+            names = ", ".join(f"{f['name']} ({f['roll_number']})" for f in flagged)
+            message += f" {len(flagged)} student(s) marked Left Early: {names}."
+        st.success(message)
         st.rerun()
 else:
     with st.form("session_form"):
@@ -161,6 +165,14 @@ if rows:
     present = sum(1 for r in rows if r["status"] == "Present")
     late = sum(1 for r in rows if r["status"] == "Late")
     absent = sum(1 for r in rows if r["status"] == "Absent")
-    st.write(f"**Present:** {present}  |  **Late:** {late}  |  **Absent:** {absent}")
+    early = sum(1 for r in rows if r["left_early"])
+    st.write(
+        f"**Present:** {present}  |  **Late:** {late}  |  "
+        f"**Absent:** {absent}  |  **Left Early:** {early}"
+    )
+    st.caption(
+        "A student is marked **Left Early** automatically if they were seen, "
+        "left (exit alert), and did not return before you end the class."
+    )
 else:
     st.warning("No students found for this class. Make sure the class name matches registered students.")

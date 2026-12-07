@@ -7,6 +7,7 @@ import streamlit as st
 
 from database import (
     apply_manual_correction,
+    finalize_session,
     get_overall_summary,
     get_session_report,
     list_sessions,
@@ -59,6 +60,15 @@ if not report:
     st.warning("No attendance rows for this session.")
     st.stop()
 
+if st.button("Finalize session now (mark missing students as Left Early)"):
+    flagged = finalize_session(session_id)
+    if flagged:
+        names = ", ".join(f"{f['name']} ({f['roll_number']})" for f in flagged)
+        st.success(f"{len(flagged)} student(s) marked Left Early: {names}")
+    else:
+        st.info("No missing students to mark.")
+    st.rerun()
+
 search = st.text_input("Search by name or roll number", "")
 view = report
 if search.strip():
@@ -71,15 +81,17 @@ else:
     st.dataframe(view, hide_index=True, width="stretch")
 
     total = len(view)
-    present = sum(1 for r in view if r["status"] == "Present")
-    late = sum(1 for r in view if r["status"] == "Late")
-    absent = sum(1 for r in view if r["status"] == "Absent")
+    present = sum(1 for r in view if r["base_status"] == "Present")
+    late = sum(1 for r in view if r["base_status"] == "Late")
+    absent = sum(1 for r in view if r["base_status"] == "Absent")
+    early = sum(1 for r in view if r["left_early"])
     pct = round(((present + late) / total) * 100, 1) if total else 0.0
-    s1, s2, s3, s4 = st.columns(4)
+    s1, s2, s3, s4, s5 = st.columns(5)
     s1.metric("Present", present)
     s2.metric("Late", late)
     s3.metric("Absent", absent)
-    s4.metric("Attendance %", f"{pct}%")
+    s4.metric("Left Early", early)
+    s5.metric("Attendance %", f"{pct}%")
 
     st.download_button(
         "Download CSV report",

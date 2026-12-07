@@ -17,11 +17,14 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from config import EARLY_EXIT_EXTRA_MINUTES
 from database import (
+    clear_left_early,
     end_session,
     get_active_session,
     list_session_attendance,
     mark_exit_alert,
+    mark_left_early,
     mark_seen,
     set_permitted_exit,
 )
@@ -69,8 +72,12 @@ control1, control2, control3 = st.columns(3)
 break_on = control1.toggle("Pause alerts (break)", value=False)
 sound_on = control2.toggle("Sound alert", value=True)
 if control3.button("End class session"):
-    end_session(active["id"])
-    st.success("Class ended. Alerts stopped.")
+    flagged = end_session(active["id"])
+    message = "Class ended. Alerts stopped."
+    if flagged:
+        names = ", ".join(f"{f['name']} ({f['roll_number']})" for f in flagged)
+        message += f" {len(flagged)} student(s) marked Left Early: {names}."
+    st.success(message)
     st.rerun()
 
 rows = [dict(r) for r in list_session_attendance(active["id"])]
@@ -87,6 +94,19 @@ if rolls:
         st.success(f"{selected_roll} permitted exit cleared.")
         st.rerun()
 
+    p3, p4 = st.columns(2)
+    if p3.button("Mark selected student as Left Early"):
+        info = mark_left_early(active["id"], selected_roll)
+        if info:
+            st.success(f"{info['name']} ({selected_roll}) marked Left Early.")
+        else:
+            st.warning("This student has not been seen yet or is already marked Left Early.")
+        st.rerun()
+    if p4.button("Clear Left Early"):
+        clear_left_early(active["id"], selected_roll)
+        st.success(f"Left Early cleared for {selected_roll}.")
+        st.rerun()
+
 max_frames = st.number_input("Frames to run", min_value=10, max_value=1000, value=180, step=10)
 run = st.button("Start monitored attendance scan")
 
@@ -101,6 +121,7 @@ if run:
         recent = []
         alerts = []
         missing_limit = int(active["missing_alert_minutes"]) * 60
+        extra_limit = int(EARLY_EXIT_EXTRA_MINUTES) * 60
         for i in range(1, int(max_frames) + 1):
             frame = camera.read_frame()  # if camera fails, exception => camera error shown
             results = recognize_frame(frame)
@@ -121,13 +142,14 @@ if run:
             # Exit alert check (only for students already seen/present, not permitted, not on break).
             if not break_on:
                 rows_now = [dict(r) for r in list_session_attendance(active["id"])]
-                now_dt = datetime.strptime(seen_now, "%Y-%m-%d %H:%M:%S")
+                fmt = "%Y-%m-%d %H:%M:%S"
+                now_dt = datetime.strptime(seen_now, fmt)
                 for r in rows_now:
                     if not r["first_seen"] or r["permitted_exit"]:
                         continue
                     if r["roll_number"] in seen_rolls:
                         continue
-                    last_seen = datetime.strptime(r["last_seen"], "%Y-%m-%d %H:%M:%S")
+                    last_seen = datetime.strptime(r["last_seen"], fmt)
                     away = (now_dt - last_seen).total_seconds()
                     if away >= missing_limit:
                         created = mark_exit_alert(active["id"], r["roll_number"], seen_now, r["last_seen"])
@@ -137,6 +159,22 @@ if run:
                             alert_slot.error("\n\n".join(alerts[-5:]))
                             if sound_on:
                                 play_beep()
+
+                    # Left Early: the exit alert is old and there is still no return.
+                    if r["last_alert"] and not r["left_early"]:
+                        returned_after = r["last_return"] and r["last_return"] > r["last_alert"]
+                        if not returned_after:
+                            alert_age = (now_dt - datetime.strptime(r["last_alert"], fmt)).total_seconds()
+                            if alert_age >= extra_limit:
+                                info = mark_left_early(active["id"], r["roll_number"], seen_now)
+                                if info:
+                                    alerts.append(
+                                        f"LEFT EARLY: {r['name']} (Roll No {r['roll_number']}) "
+                                        f"left at {r['last_alert']} and did not return."
+                                    )
+                                    alert_slot.error("\n\n".join(alerts[-5:]))
+                                    if sound_on:
+                                        play_beep()
 
             if recent:
                 msg_slot.success("Events:\n" + "\n".join(recent[-10:]))
@@ -158,5 +196,18 @@ st.subheader("Attendance table")
 rows = [dict(r) for r in list_session_attendance(active["id"])]
 if rows:
     st.dataframe(rows, hide_index=True, width="stretch")
+    present = sum(1 for r in rows if r["status"] == "Present")
+    late = sum(1 for r in rows if r["status"] == "Late")
+    absent = sum(1 for r in rows if r["status"] == "Absent")
+    early = sum(1 for r in rows if r["left_early"])
+    st.write(
+        f"**Present:** {present}  |  **Late:** {late}  |  "
+        f"**Absent:** {absent}  |  **Left Early:** {early}"
+    )
+    st.caption(
+        f"Left Early happens automatically when a student has an exit alert for "
+        f"more than {active['missing_alert_minutes']} + {EARLY_EXIT_EXTRA_MINUTES} minutes, "
+        "and again for anyone still missing when you end the class."
+    )
 else:
     st.warning("No students found for this class.")

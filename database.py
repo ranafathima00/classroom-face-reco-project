@@ -7,6 +7,7 @@ writing their own SQL.
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from config import BASE_DIR, DB_PATH, DATA_DIR, relative_to_base
@@ -100,6 +101,16 @@ def init_db() -> None:
                 ON attendance_events(attendance_id);
             """
         )
+
+        # Lightweight migration: older databases do not have these columns yet.
+        attendance_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(attendance)")
+        }
+        if "left_early" not in attendance_columns:
+            conn.execute(
+                "ALTER TABLE attendance ADD COLUMN left_early INTEGER NOT NULL DEFAULT 0"
+            )
+            conn.execute("ALTER TABLE attendance ADD COLUMN left_early_at TEXT")
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +288,114 @@ def get_active_session():
         ).fetchone()
 
 
-def end_session(session_id: int) -> None:
+def mark_left_early(session_id: int, roll_number: str, when: str | None = None) -> dict | None:
+    """Flag a student who left and has not come back as "Left Early"."""
+    when = when or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT a.id, a.first_seen, a.left_early, s.name, s.roll_number
+            FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ? AND s.roll_number = ?
+            """,
+            (session_id, roll_number),
+        ).fetchone()
+        if row is None or row["first_seen"] is None or row["left_early"]:
+            return None
+
+        message = f"{row['name']} left early at {when}"
+        conn.execute(
+            """
+            UPDATE attendance
+            SET left_early = 1, left_early_at = ?,
+                notes = CASE WHEN notes IS NULL OR notes = '' THEN ? ELSE notes || ' | ' || ? END
+            WHERE id = ?
+            """,
+            (when, message, message, row["id"]),
+        )
+        conn.execute(
+            """
+            INSERT INTO attendance_events (attendance_id, event_type, event_time, message)
+            VALUES (?, 'CLASS_END', ?, ?)
+            """,
+            (row["id"], when, message),
+        )
+        return {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
+
+
+def finalize_session(session_id: int, when: str | None = None) -> list[dict]:
+    """At class end, mark every student still missing as Left Early.
+
+    A student is still missing when their latest EXIT_ALERT has no RETURN
+    after it and their exit was not permitted by the teacher.
+    """
+    when = when or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    flagged = []
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT a.id, s.name, s.roll_number
+            FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ?
+              AND a.left_early = 0
+              AND a.permitted_exit = 0
+              AND a.first_seen IS NOT NULL
+            """,
+            (session_id,),
+        ).fetchall()
+
+        for row in rows:
+            last_alert = conn.execute(
+                """
+                SELECT id FROM attendance_events
+                WHERE attendance_id = ? AND event_type = 'EXIT_ALERT'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (row["id"],),
+            ).fetchone()
+            if last_alert is None:
+                continue
+
+            returned = conn.execute(
+                """
+                SELECT id FROM attendance_events
+                WHERE attendance_id = ? AND event_type = 'RETURN' AND id > ?
+                LIMIT 1
+                """,
+                (row["id"], last_alert["id"]),
+            ).fetchone()
+            if returned is not None:
+                continue
+
+            message = f"{row['name']} did not return before class end"
+            conn.execute(
+                """
+                UPDATE attendance
+                SET left_early = 1, left_early_at = ?,
+                    notes = CASE WHEN notes IS NULL OR notes = '' THEN ? ELSE notes || ' | ' || ? END
+                WHERE id = ?
+                """,
+                (when, message, message, row["id"]),
+            )
+            conn.execute(
+                """
+                INSERT INTO attendance_events (attendance_id, event_type, event_time, message)
+                VALUES (?, 'CLASS_END', ?, ?)
+                """,
+                (row["id"], when, message),
+            )
+            flagged.append(
+                {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
+            )
+
+    return flagged
+
+
+def end_session(session_id: int) -> list[dict]:
+    """End the class and automatically mark missing students as Left Early."""
+    flagged = finalize_session(session_id)
     with db_connection() as conn:
         conn.execute(
             """
@@ -287,6 +405,7 @@ def end_session(session_id: int) -> None:
             """,
             (session_id,),
         )
+    return flagged
 
 
 def list_session_attendance(session_id: int):
@@ -302,7 +421,19 @@ def list_session_attendance(session_id: int):
                 a.first_seen,
                 a.last_seen,
                 a.total_away_seconds,
-                a.permitted_exit
+                a.permitted_exit,
+                a.left_early,
+                a.left_early_at,
+                (
+                    SELECT e.event_time FROM attendance_events e
+                    WHERE e.attendance_id = a.id AND e.event_type = 'EXIT_ALERT'
+                    ORDER BY e.id DESC LIMIT 1
+                ) AS last_alert,
+                (
+                    SELECT e.event_time FROM attendance_events e
+                    WHERE e.attendance_id = a.id AND e.event_type = 'RETURN'
+                    ORDER BY e.id DESC LIMIT 1
+                ) AS last_return
             FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ?
@@ -384,7 +515,7 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
             fmt = "%Y-%m-%d %H:%M:%S"
             away_seconds = int((datetime.strptime(seen_time, fmt) - datetime.strptime(missing["event_time"], fmt)).total_seconds())
             conn.execute(
-                "UPDATE attendance SET total_away_seconds = total_away_seconds + ?, last_seen = ? WHERE id = ?",
+                "UPDATE attendance SET total_away_seconds = total_away_seconds + ?, last_seen = ?, left_early = 0, left_early_at = NULL WHERE id = ?",
                 (max(away_seconds, 0), seen_time, row["id"]),
             )
             conn.execute(
@@ -450,6 +581,18 @@ def set_permitted_exit(session_id: int, roll_number: str, permitted: bool) -> No
         )
 
 
+def clear_left_early(session_id: int, roll_number: str) -> None:
+    """Undo a Left Early mark (teacher correction)."""
+    with db_connection() as conn:
+        conn.execute(
+            """
+            UPDATE attendance SET left_early = 0, left_early_at = NULL
+            WHERE session_id = ? AND student_id = (SELECT id FROM students WHERE roll_number = ?)
+            """,
+            (session_id, roll_number),
+        )
+
+
 def list_sessions():
     with db_connection() as conn:
         return conn.execute(
@@ -472,6 +615,8 @@ def get_session_report(session_id: int):
                 a.permitted_exit,
                 a.manual_override,
                 a.corrected_status,
+                a.left_early,
+                a.left_early_at,
                 a.notes
             FROM attendance a
             JOIN students s ON s.id = a.student_id
@@ -502,7 +647,10 @@ def get_session_report(session_id: int):
                 "name": r["name"],
                 "roll_number": r["roll_number"],
                 "class_name": r["class_name"],
-                "status": r["corrected_status"] or r["status"],
+                "status": "Left Early" if r["left_early"] else (r["corrected_status"] or r["status"]),
+                "base_status": r["corrected_status"] or r["status"],
+                "left_early": bool(r["left_early"]),
+                "left_early_at": r["left_early_at"],
                 "original_status": r["status"],
                 "first_seen": r["first_seen"],
                 "last_seen": r["last_seen"],
@@ -558,7 +706,8 @@ def get_overall_summary():
                 SUM(CASE WHEN COALESCE(a.corrected_status, a.status) IN ('Present', 'Late') THEN 1 ELSE 0 END) AS attended,
                 SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Present' THEN 1 ELSE 0 END) AS present,
                 SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Late' THEN 1 ELSE 0 END) AS late,
-                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Absent' THEN 1 ELSE 0 END) AS absent
+                SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Absent' THEN 1 ELSE 0 END) AS absent,
+                SUM(a.left_early) AS left_early
             FROM attendance a
             JOIN students s ON s.id = a.student_id
             GROUP BY s.id

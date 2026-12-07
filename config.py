@@ -30,6 +30,10 @@ LBPH_CONFIDENCE_MAX = 70.0
 # is shown as "Unknown" instead of guessing a name. Raise to be stricter.
 LBPH_MARGIN = 15.0
 
+# "Left early" detection: once a missing student's exit alert is this many
+# extra minutes old, they are marked Left Early (class end does it too).
+EARLY_EXIT_EXTRA_MINUTES = 2
+
 
 # ---------------------------------------------------------------------------
 # Webcam / registration defaults

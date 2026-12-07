@@ -255,6 +255,31 @@ confidence `43.2`.
 
 ---
 
+## 5c. Left Early detection
+
+A student who was present, left the room, and did not come back is marked
+**Left Early** so the report does not count them as a full attendance.
+
+How it works:
+
+1. Phase 6 creates an **exit alert** when a present student is not seen for the
+   session's `missing_alert_minutes`.
+2. If the student returns, the alert closes and any Left Early mark is cleared.
+3. If the exit alert stays open, the student is marked **Left Early** after
+   `missing_alert_minutes + EARLY_EXIT_EXTRA_MINUTES` (default extra = 2).
+4. When the teacher clicks **End class session**, every student whose latest
+   exit alert has no return is marked **Left Early** automatically.
+5. Phase 4 and Phase 6 also have manual **Mark selected student as Left Early**
+   and **Clear Left Early** buttons.
+
+`EARLY_EXIT_EXTRA_MINUTES` is in `config.py`.
+
+> Limitation: this can only detect an exit while a scan is running. If the scan
+> is stopped before the student leaves, no alert exists and the student stays
+> Present. Run Phase 6 during the class for reliable detection.
+
+---
+
 ## 6. Common errors and fixes
 
 | Error |Fix|
@@ -286,8 +311,8 @@ confidence `43.2`.
   without a GPU.
 - Face images are personal data. They are ignored by Git on purpose. Do not
   email or upload them without permission.
-- Manual attendance corrections, delete student, exit alerts and CSV export are
-  planned for later phases.
+- Exit alerts and Left Early detection only run while a monitored scan is
+  active; there is no background service in the browser version.
 
 ---
 
@@ -310,6 +335,7 @@ confidence `43.2`.
 - Start class session in Phase 4 (correct class name).
 - Confirm Present/Late/Absent marking.
 - In Phase 6, test missing alert, return, permitted exit, break pause, and class end.
+- Leave a present student out of frame until they are marked **Left Early**; then confirm the report shows Left Early.
 - Unplug/block camera during scan: app should show camera error and must NOT mark students missing.
 - Export CSV report in Phase 7 and test manual correction.
 - Delete a test student in Manage Students and rebuild model.
