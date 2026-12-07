@@ -5,13 +5,17 @@ import io
 
 import streamlit as st
 
+from auth import require_login
 from database import (
     apply_manual_correction,
     finalize_session,
     get_overall_summary,
     get_session_report,
+    list_breaks,
+    list_session_events,
     list_sessions,
 )
+from reports_pdf import session_pdf, summary_pdf
 
 
 def to_csv(rows) -> bytes:
@@ -22,8 +26,10 @@ def to_csv(rows) -> bytes:
     return output.getvalue().encode("utf-8")
 
 
+require_login()
+
 st.title("Phase 7 - Attendance Report")
-st.caption("View entry/exit/return/away details, export CSV, and apply manual corrections.")
+st.caption("View entry/exit/return/away details, export CSV/PDF, and apply manual corrections.")
 
 # ---------------------------------------------------------------------------
 # Overall attendance across every class session
@@ -37,6 +43,12 @@ if overall:
         data=to_csv(overall),
         file_name="attendance_overall_summary.csv",
         mime="text/csv",
+    )
+    st.download_button(
+        "Download overall summary PDF",
+        data=summary_pdf("Overall Attendance Summary", overall),
+        file_name="attendance_overall_summary.pdf",
+        mime="application/pdf",
     )
     st.divider()
 
@@ -99,6 +111,13 @@ else:
         file_name=f"attendance_session_{session_id}.csv",
         mime="text/csv",
     )
+    selected_session = next(s for s in sessions if s["id"] == session_id)
+    st.download_button(
+        "Download PDF report",
+        data=session_pdf(selected_session, view),
+        file_name=f"attendance_session_{session_id}.pdf",
+        mime="application/pdf",
+    )
 
     # All sessions in one file.
     all_rows = []
@@ -119,6 +138,27 @@ else:
             file_name="attendance_all_sessions.csv",
             mime="text/csv",
         )
+
+# ---------------------------------------------------------------------------
+# Breaks and recent events for the selected session
+# ---------------------------------------------------------------------------
+st.subheader("Breaks")
+breaks = [dict(r) for r in list_breaks(session_id)]
+if breaks:
+    for b in breaks:
+        if b["ended_at"]:
+            st.write(f"{b['started_at']} to {b['ended_at']} - {(b['reason'] or 'break')}")
+        else:
+            st.write(f"{b['started_at']} to now - {(b['reason'] or 'break')} (ongoing)")
+else:
+    st.caption("No breaks recorded for this session.")
+
+st.subheader("Recent events")
+events = [dict(r) for r in list_session_events(session_id, limit=100)]
+if events:
+    st.dataframe(events, hide_index=True, width="stretch")
+else:
+    st.caption("No events recorded for this session.")
 
 # ---------------------------------------------------------------------------
 # Manual correction (full class list, not the filtered view)

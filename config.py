@@ -6,6 +6,7 @@ minimum number of registration photos, or late limit later, edit this file.
 """
 
 from pathlib import Path
+import os
 import re
 
 
@@ -16,6 +17,19 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 FACE_DIR = DATA_DIR / "faces"
 DB_PATH = DATA_DIR / "attendance.db"
+
+# Database backend. "sqlite" is the default and is fully tested on this laptop.
+# Set the environment variable DB_BACKEND=mysql to use MySQL instead (see
+# MYSQL_MIGRATION.md). SQLite remains the fallback so the demo never breaks.
+DB_BACKEND = os.environ.get("DB_BACKEND", "sqlite").strip().lower()
+
+MYSQL_CONFIG = {
+    "host": os.environ.get("MYSQL_HOST", "127.0.0.1"),
+    "port": int(os.environ.get("MYSQL_PORT", "3306")),
+    "user": os.environ.get("MYSQL_USER", "root"),
+    "password": os.environ.get("MYSQL_PASSWORD", ""),
+    "database": os.environ.get("MYSQL_DATABASE", "classroom_attendance"),
+}
 
 # Phase 2 recognition files (generated automatically)
 MODEL_PATH = DATA_DIR / "lbph_model.yml"

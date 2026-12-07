@@ -20,6 +20,7 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from auth import require_login
 from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
@@ -32,6 +33,7 @@ st.set_page_config(
 )
 
 init_db()
+require_login()
 
 
 @st.cache_resource

@@ -8,6 +8,7 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from auth import require_login
 from face_capture import FaceCapture
 from recognition import (
     RecognitionError,
@@ -23,6 +24,8 @@ def pil_to_bgr(uploaded_file):
     image = Image.open(uploaded_file).convert("RGB")
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
+
+require_login()
 
 st.title("Phase 2 - Face Recognition Test")
 st.caption(f"Backend: {backend_name()} - no GPU and no dlib needed.")

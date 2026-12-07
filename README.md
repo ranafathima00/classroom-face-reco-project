@@ -280,6 +280,34 @@ How it works:
 
 ---
 
+## 5d. Dashboard, analytics, login and PDF
+
+New pages in the sidebar:
+
+- **Teacher Dashboard** - classroom occupancy (seen within 2 minutes),
+  unread notifications, unknown-face alerts, recent events and quick links.
+- **Analytics** - overall, subject-wise, daily and monthly attendance with
+  date filters and CSV/PDF download.
+- **Manage Students** - admin-only delete and login-account management
+  (create/delete admin and teacher accounts).
+
+**Login:** the first run creates `admin / admin123`. All pages require login.
+Change the default password by creating a new admin account, then deleting the
+default one. Accounts are stored hashed (PBKDF2) in the `users` table.
+
+**PDF:** `reports_pdf.py` uses `reportlab`. Phase 7 offers a session PDF and
+overall-summary PDF; Analytics offers PDF for each summary table.
+
+**Notifications** are written by the app on session start/end, late arrival,
+return, exit alert, left early, break, permitted exit, unknown face and camera
+error. Open the Teacher Dashboard to read and clear them.
+
+> Database note: the app currently uses SQLite (`data/attendance.db`). MySQL is
+> not installed on this laptop, so the SQLite backend stays active. See
+> `MYSQL_MIGRATION.md` for the step-by-step MySQL version.
+
+---
+
 ## 6. Common errors and fixes
 
 | Error |Fix|
@@ -316,15 +344,28 @@ How it works:
 
 ---
 
-## 8. What comes next (after your confirmation)
+## 8. Feature map
 
-- **Phase 3:** live multi-face recognition page with a proper teacher view.
-- **Phase 4:** class setup (subject, start/end, late limit, breaks).
-- **Phase 5:** Present/Late/Absent with first-seen time.
-- **Phase 6:** exit alerts, return events, permit-exit button, pause during breaks, stop at class end.
-- **Phase 7:** report table and CSV export.
-- **Phase 8:** delete student with data + manual corrections.
-- **Phase 9:** camera failure handling and final testing.
+| Feature | Where |
+|---|---|
+| Multi-face recognition | Phase 3 / Phase 4 |
+| Entry and exit tracking | Phase 6 + Phase 7 |
+| Left Early detection | Phase 6 + Phase 7 (auto + manual) |
+| Return detection | Phase 6 |
+| Late arrival detection | Phase 4 / Phase 6 |
+| Teacher dashboard | Teacher Dashboard page |
+| Attendance percentage | Phase 7 + Analytics |
+| PDF and CSV reports | Phase 7 + Analytics |
+| Unknown face alert | Phase 3/4/6 + Dashboard |
+| Camera failure alert | Phase 3/4/6 + Dashboard |
+| Break management | Phase 6 (DB backed) |
+| Permission-based exit | Phase 6 |
+| Instant notifications | Dashboard (notifications table) |
+| Subject-wise attendance | Analytics |
+| Daily and monthly reports | Analytics |
+| Manual attendance correction | Phase 7 |
+| Admin and teacher login | `auth.py` + Manage Students |
+| Classroom occupancy | Teacher Dashboard |
 
 
 ## 9. Final testing checklist
@@ -338,4 +379,6 @@ How it works:
 - Leave a present student out of frame until they are marked **Left Early**; then confirm the report shows Left Early.
 - Unplug/block camera during scan: app should show camera error and must NOT mark students missing.
 - Export CSV report in Phase 7 and test manual correction.
+- Open the Teacher Dashboard: occupancy, notifications, unknown faces, events.
+- In Analytics, pick a date range and download the CSV and PDF.
 - Delete a test student in Manage Students and rebuild model.

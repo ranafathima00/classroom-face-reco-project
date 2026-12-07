@@ -3,6 +3,7 @@ opencv-contrib-python>=4.10,<6
 Pillow>=10,<12
 numpy>=1.26,<3
 streamlit>=1.40,<2
+reportlab>=4.0,<6
 
 # face-recognition was tried in Phase 2 but dlib could not build on this
 # Python 3.13 Windows setup (needs Visual C++). We use OpenCV LBPH instead.

@@ -6,9 +6,12 @@ Deleting a student removes their database rows and saved face photos.
 
 import streamlit as st
 
-from database import delete_student, list_students
+from auth import require_login
+from database import create_user, delete_student, delete_user, list_students, list_users
 from recognition import model_status
 
+
+user = require_login()
 
 st.title("Manage Students")
 st.caption("Review registered students. Delete broken entries before re-registering.")
@@ -25,20 +28,60 @@ if not rows:
 st.dataframe(rows, hide_index=True, width="stretch")
 
 st.subheader("Delete a student")
-options = {
-    f"{r['roll_number']} - {r['name']} ({r['class_name']})": r["id"] for r in rows
-}
-choice = st.selectbox("Select student", list(options.keys()))
-confirm = st.checkbox("I understand this will delete the student's photos and DB records.")
+if user["role"] != "admin":
+    st.info("Only an admin account can delete students.")
+else:
+    options = {
+        f"{r['roll_number']} - {r['name']} ({r['class_name']})": r["id"] for r in rows
+    }
+    choice = st.selectbox("Select student", list(options.keys()))
+    confirm = st.checkbox("I understand this will delete the student's photos and DB records.")
 
-if st.button("Delete selected student", type="primary", disabled=not confirm):
-    try:
-        report = delete_student(options[choice])
-        st.success(
-            f"Deleted {report['name']} ({report['roll_number']}). "
-            f"Removed files: {report['deleted_files']}, missing files: {report['missing_files']}."
-        )
-        st.warning("If you had a trained model, rebuild it from the Phase 2 page.")
-        st.rerun()
-    except Exception as exc:
-        st.error(str(exc))
+    if st.button("Delete selected student", type="primary", disabled=not confirm):
+        try:
+            report = delete_student(options[choice])
+            st.success(
+                f"Deleted {report['name']} ({report['roll_number']}). "
+                f"Removed files: {report['deleted_files']}, missing files: {report['missing_files']}."
+            )
+            st.warning("If you had a trained model, rebuild it from the Phase 2 page.")
+            st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
+
+# ---------------------------------------------------------------------------
+# Admin user management (admin only)
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("Login accounts")
+if user["role"] != "admin":
+    st.caption("Only an admin account can manage logins.")
+else:
+    users = [dict(r) for r in list_users()]
+    st.dataframe(users, hide_index=True, width="stretch")
+
+    with st.form("create_user_form"):
+        new_username = st.text_input("New username")
+        new_password = st.text_input("New password (min 4 characters)", type="password")
+        new_role = st.selectbox("Role", ["teacher", "admin"])
+        created = st.form_submit_button("Create account")
+    if created:
+        try:
+            create_user(new_username, new_password, new_role)
+            st.success(f"Account '{new_username}' created as {new_role}.")
+            st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
+
+    if users:
+        user_options = {
+            f"{u['username']} ({u['role']})": u["id"] for u in users
+        }
+        to_delete = st.selectbox("Delete an account", list(user_options.keys()))
+        if st.button("Delete selected account"):
+            try:
+                delete_user(user_options[to_delete])
+                st.success(f"Deleted account {to_delete}.")
+                st.rerun()
+            except Exception as exc:
+                st.error(str(exc))

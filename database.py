@@ -5,21 +5,28 @@ This file is the ONLY place that talks to the database. Later modules
 writing their own SQL.
 """
 
+import hashlib
+import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from config import BASE_DIR, DB_PATH, DATA_DIR, relative_to_base
+from config import BASE_DIR, DB_BACKEND, DB_PATH, DATA_DIR, relative_to_base
 
 
 @contextmanager
 def db_connection():
     """Open a connection, commit on success, roll back on error, always close."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    if DB_BACKEND == "mysql":
+        from mysql_adapter import connect_mysql
+
+        conn = connect_mysql()
+    else:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
@@ -32,6 +39,12 @@ def db_connection():
 
 def init_db() -> None:
     """Create all tables if they do not exist yet. Safe to run every time."""
+    if DB_BACKEND == "mysql":
+        schema = (BASE_DIR / "mysql_schema.sql").read_text(encoding="utf-8")
+        with db_connection() as conn:
+            conn.executescript(schema)
+        return
+
     with db_connection() as conn:
         conn.executescript(
             """
@@ -99,6 +112,51 @@ def init_db() -> None:
                 ON attendance(session_id, student_id);
             CREATE INDEX IF NOT EXISTS idx_events_attendance
                 ON attendance_events(attendance_id);
+
+            -- Login accounts (admin / teacher)
+            CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                username      TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role          TEXT NOT NULL DEFAULT 'teacher'
+                              CHECK(role IN ('admin','teacher')),
+                created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+
+            -- Instant notifications shown on the teacher dashboard
+            CREATE TABLE IF NOT EXISTS notifications (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                event_type TEXT NOT NULL,
+                message    TEXT NOT NULL,
+                is_read    INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+
+            -- Break management
+            CREATE TABLE IF NOT EXISTS session_breaks (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+                started_at TEXT NOT NULL,
+                ended_at   TEXT,
+                reason     TEXT
+            );
+
+            -- Unknown face detections (no photos stored - privacy friendly)
+            CREATE TABLE IF NOT EXISTS unknown_faces (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                seen_at    TEXT NOT NULL,
+                confidence REAL,
+                note       TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_notifications_read
+                ON notifications(is_read, id);
+            CREATE INDEX IF NOT EXISTS idx_unknown_session
+                ON unknown_faces(session_id, id);
+            CREATE INDEX IF NOT EXISTS idx_breaks_session
+                ON session_breaks(session_id, id);
             """
         )
 
@@ -273,6 +331,12 @@ def create_session(
             """,
             [(session_id, row["id"]) for row in students],
         )
+        _push(
+            conn,
+            session_id,
+            "SESSION_STARTED",
+            f"Class started: {subject.strip()} / {class_name.strip()}",
+        )
         return session_id
 
 
@@ -321,6 +385,7 @@ def mark_left_early(session_id: int, roll_number: str, when: str | None = None) 
             """,
             (row["id"], when, message),
         )
+        _push(conn, session_id, "LEFT_EARLY", message)
         return {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
 
 
@@ -386,6 +451,7 @@ def finalize_session(session_id: int, when: str | None = None) -> list[dict]:
                 """,
                 (row["id"], when, message),
             )
+            _push(conn, session_id, "LEFT_EARLY", message)
             flagged.append(
                 {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
             )
@@ -405,6 +471,7 @@ def end_session(session_id: int) -> list[dict]:
             """,
             (session_id,),
         )
+        _push(conn, session_id, "SESSION_ENDED", "Class session ended")
     return flagged
 
 
@@ -485,6 +552,13 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
                 """,
                 (row["id"], seen_time, f"{row['name']} marked {status}"),
             )
+            if status == "Late":
+                _push(
+                    conn,
+                    session_id,
+                    "LATE_ARRIVAL",
+                    f"{row['name']} ({row['roll_number']}) arrived late at {seen_time}",
+                )
             return {"name": row["name"], "roll_number": row["roll_number"], "status": status, "first_time": True, "returned": False}
 
         # If student was marked missing, record return.
@@ -525,6 +599,12 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
                 """,
                 (row["id"], seen_time, max(away_seconds, 0), f"{row['name']} returned"),
             )
+            _push(
+                conn,
+                session_id,
+                "RETURN",
+                f"{row['name']} ({row['roll_number']}) returned after {max(away_seconds, 0)} sec",
+            )
             returned = True
         else:
             conn.execute("UPDATE attendance SET last_seen = ? WHERE id = ?", (seen_time, row["id"]))
@@ -544,7 +624,7 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id FROM attendance a
+            SELECT a.id, s.name FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ? AND a.first_seen IS NOT NULL
             """,
@@ -567,6 +647,12 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
             "INSERT INTO attendance_events (attendance_id, event_type, event_time, message) VALUES (?, 'EXIT_ALERT', ?, ?)",
             (row["id"], alert_time, f"Missing since {missing_since}"),
         )
+        _push(
+            conn,
+            session_id,
+            "EXIT_ALERT",
+            f"{row['name']} ({roll_number}) missing since {missing_since}",
+        )
         return True
 
 
@@ -579,6 +665,13 @@ def set_permitted_exit(session_id: int, roll_number: str, permitted: bool) -> No
             """,
             (1 if permitted else 0, session_id, roll_number),
         )
+        if permitted:
+            _push(
+                conn,
+                session_id,
+                "PERMITTED_EXIT",
+                f"{roll_number} has a permitted exit (no alert)",
+            )
 
 
 def clear_left_early(session_id: int, roll_number: str) -> None:
@@ -722,4 +815,397 @@ def get_overall_summary():
         item["attendance_pct"] = round((item["attended"] / total) * 100, 1) if total else 0.0
         summary.append(item)
     return summary
+
+
+# ---------------------------------------------------------------------------
+# Login / users
+# ---------------------------------------------------------------------------
+def _hash_password(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+    return f"{salt}${digest}"
+
+
+def _check_password(password: str, stored: str) -> bool:
+    try:
+        salt, digest = stored.split("$", 1)
+    except ValueError:
+        return False
+    calculated = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+    return secrets.compare_digest(calculated, digest)
+
+
+def ensure_default_admin(username: str = "admin", password: str = "admin123") -> None:
+    """Create the first admin account once, so the app is never locked out."""
+    with db_connection() as conn:
+        existing = conn.execute("SELECT id FROM users LIMIT 1").fetchone()
+        if existing is not None:
+            return
+        conn.execute(
+            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
+            (username, _hash_password(password)),
+        )
+
+
+def authenticate(username: str, password: str):
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", ((username or "").strip(),)
+        ).fetchone()
+    if row is None or not _check_password(password, row["password_hash"]):
+        return None
+    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+
+
+def create_user(username: str, password: str, role: str = "teacher") -> int:
+    username = (username or "").strip()
+    if not username or len(password or "") < 4:
+        raise ValueError("Username is required and password needs at least 4 characters.")
+    if role not in ("admin", "teacher"):
+        raise ValueError("Role must be 'admin' or 'teacher'.")
+    with db_connection() as conn:
+        try:
+            cursor = conn.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                (username, _hash_password(password), role),
+            )
+        except Exception as exc:
+            if isinstance(exc, sqlite3.IntegrityError) or "Duplicate" in str(exc):
+                raise ValueError("That username already exists.") from exc
+            raise
+        return cursor.lastrowid
+
+
+def list_users():
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT id, username, role, created_at FROM users ORDER BY username"
+        ).fetchall()
+
+
+def delete_user(user_id: int) -> None:
+    with db_connection() as conn:
+        row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            return
+        admins = conn.execute(
+            "SELECT COUNT(*) AS c FROM users WHERE role = 'admin'"
+        ).fetchone()["c"]
+        if row["role"] == "admin" and admins <= 1:
+            raise ValueError("Cannot delete the last admin account.")
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+# ---------------------------------------------------------------------------
+# Notifications (instant alerts shown on the teacher dashboard)
+# ---------------------------------------------------------------------------
+def _push(conn, session_id, event_type: str, message: str) -> None:
+    conn.execute(
+        "INSERT INTO notifications (session_id, event_type, message) VALUES (?, ?, ?)",
+        (session_id, event_type, message),
+    )
+
+
+def push_notification(session_id, event_type: str, message: str) -> None:
+    with db_connection() as conn:
+        _push(conn, session_id, event_type, message)
+
+
+def list_notifications(unread_only: bool = False, limit: int = 25):
+    query = "SELECT * FROM notifications"
+    if unread_only:
+        query += " WHERE is_read = 0"
+    query += " ORDER BY id DESC LIMIT ?"
+    with db_connection() as conn:
+        return conn.execute(query, (int(limit),)).fetchall()
+
+
+def count_unread_notifications() -> int:
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0"
+        ).fetchone()["c"]
+
+
+def mark_notifications_read() -> None:
+    with db_connection() as conn:
+        conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
+
+
+# ---------------------------------------------------------------------------
+# Break management
+# ---------------------------------------------------------------------------
+def start_break(session_id: int, reason: str = ""):
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        open_break = conn.execute(
+            """
+            SELECT id FROM session_breaks
+            WHERE session_id = ? AND ended_at IS NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (session_id,),
+        ).fetchone()
+        if open_break is not None:
+            return None
+        cursor = conn.execute(
+            "INSERT INTO session_breaks (session_id, started_at, reason) VALUES (?, ?, ?)",
+            (session_id, now, (reason or "").strip()),
+        )
+        _push(conn, session_id, "BREAK", f"Break started at {now}")
+        return {"id": cursor.lastrowid, "started_at": now}
+
+
+def end_break(session_id: int):
+    now_dt = datetime.now()
+    now = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, started_at FROM session_breaks
+            WHERE session_id = ? AND ended_at IS NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        conn.execute(
+            "UPDATE session_breaks SET ended_at = ? WHERE id = ?", (now, row["id"])
+        )
+        seconds = int(
+            (
+                now_dt - datetime.strptime(row["started_at"], "%Y-%m-%d %H:%M:%S")
+            ).total_seconds()
+        )
+        _push(conn, session_id, "BREAK", f"Break ended at {now} ({seconds} sec)")
+        return {"started_at": row["started_at"], "ended_at": now, "seconds": max(seconds, 0)}
+
+
+def get_open_break(session_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT * FROM session_breaks
+            WHERE session_id = ? AND ended_at IS NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (session_id,),
+        ).fetchone()
+
+
+def list_breaks(session_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM session_breaks WHERE session_id = ? ORDER BY id",
+            (session_id,),
+        ).fetchall()
+
+
+# ---------------------------------------------------------------------------
+# Unknown face alerts (throttled so the dashboard is not spammed)
+# ---------------------------------------------------------------------------
+def log_unknown_face(session_id, confidence: float, throttle_seconds: int = 30) -> bool:
+    now_dt = datetime.now()
+    now = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        last = conn.execute(
+            """
+            SELECT seen_at FROM unknown_faces
+            WHERE session_id IS ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (session_id,),
+        ).fetchone()
+        if last is not None:
+            try:
+                age = (
+                    now_dt - datetime.strptime(last["seen_at"], "%Y-%m-%d %H:%M:%S")
+                ).total_seconds()
+                if age < throttle_seconds:
+                    return False
+            except ValueError:
+                pass
+        conn.execute(
+            "INSERT INTO unknown_faces (session_id, seen_at, confidence) VALUES (?, ?, ?)",
+            (session_id, now, float(confidence)),
+        )
+        _push(
+            conn,
+            session_id,
+            "UNKNOWN_FACE",
+            f"Unknown face detected (confidence {float(confidence):.1f})",
+        )
+        return True
+
+
+def list_unknown_faces(session_id=None, limit: int = 50):
+    with db_connection() as conn:
+        if session_id is None:
+            return conn.execute(
+                "SELECT * FROM unknown_faces ORDER BY id DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+        return conn.execute(
+            "SELECT * FROM unknown_faces WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, int(limit)),
+        ).fetchall()
+
+
+# ---------------------------------------------------------------------------
+# Occupancy and analytics
+# ---------------------------------------------------------------------------
+def get_occupancy(session_id: int, window_minutes: int = 2) -> dict:
+    """How many students are in the room right now (seen recently)."""
+    cutoff = (
+        datetime.now() - timedelta(minutes=int(window_minutes))
+    ).strftime("%Y-%m-%d %H:%M:%S")
+    rows = [dict(r) for r in list_session_attendance(session_id)]
+    in_room = [
+        r
+        for r in rows
+        if r["last_seen"] and r["last_seen"] >= cutoff and not r["left_early"]
+    ]
+    total = len(rows)
+    return {
+        "in_room": len(in_room),
+        "total": total,
+        "percent": round((len(in_room) / total) * 100, 1) if total else 0.0,
+        "window_minutes": int(window_minutes),
+    }
+
+
+def get_session_summaries(start_date: str | None = None, end_date: str | None = None):
+    """One summary row per class session (used by daily/monthly/subject reports)."""
+    clauses = []
+    params = []
+    if start_date:
+        clauses.append("date(cs.start_time) >= date(?)")
+        params.append(start_date)
+    if end_date:
+        clauses.append("date(cs.start_time) <= date(?)")
+        params.append(end_date)
+
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    query = f"""
+        SELECT
+            cs.id AS session_id,
+            cs.subject,
+            cs.class_name,
+            cs.start_time,
+            cs.end_time,
+            cs.status,
+            COUNT(a.id) AS total,
+            SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Present' THEN 1 ELSE 0 END) AS present,
+            SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Late' THEN 1 ELSE 0 END) AS late,
+            SUM(CASE WHEN COALESCE(a.corrected_status, a.status) = 'Absent' THEN 1 ELSE 0 END) AS absent,
+            SUM(a.left_early) AS left_early,
+            SUM(a.permitted_exit) AS permitted_exits
+        FROM class_sessions cs
+        LEFT JOIN attendance a ON a.session_id = cs.id
+        {where}
+        GROUP BY cs.id
+        ORDER BY cs.start_time DESC
+    """
+    with db_connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+
+    summaries = []
+    for row in rows:
+        item = dict(row)
+        for key in ("present", "late", "absent", "left_early", "permitted_exits"):
+            item[key] = item[key] or 0
+        total = item["total"] or 0
+        item["attendance_pct"] = (
+            round(((item["present"] + item["late"]) / total) * 100, 1) if total else 0.0
+        )
+        summaries.append(item)
+    return summaries
+
+
+def get_subject_summaries(start_date: str | None = None, end_date: str | None = None):
+    grouped = {}
+    for session in get_session_summaries(start_date, end_date):
+        key = (session["subject"], session["class_name"])
+        item = grouped.setdefault(
+            key,
+            {
+                "subject": session["subject"],
+                "class_name": session["class_name"],
+                "sessions": 0,
+                "students_total": 0,
+                "present": 0,
+                "late": 0,
+                "absent": 0,
+                "left_early": 0,
+            },
+        )
+        item["sessions"] += 1
+        item["students_total"] += session["total"]
+        item["present"] += session["present"]
+        item["late"] += session["late"]
+        item["absent"] += session["absent"]
+        item["left_early"] += session["left_early"]
+
+    result = []
+    for item in grouped.values():
+        total = item["students_total"]
+        item["attendance_pct"] = (
+            round(((item["present"] + item["late"]) / total) * 100, 1) if total else 0.0
+        )
+        result.append(item)
+    return sorted(result, key=lambda x: (x["subject"], x["class_name"]))
+
+
+def get_period_summaries(period: str = "daily", start_date=None, end_date=None):
+    """Group sessions by day or month for daily/monthly reports."""
+    grouped = {}
+    for session in get_session_summaries(start_date, end_date):
+        key = session["start_time"][:10] if period == "daily" else session["start_time"][:7]
+        item = grouped.setdefault(
+            key,
+            {
+                "period": key,
+                "sessions": 0,
+                "students_total": 0,
+                "present": 0,
+                "late": 0,
+                "absent": 0,
+                "left_early": 0,
+            },
+        )
+        item["sessions"] += 1
+        item["students_total"] += session["total"]
+        item["present"] += session["present"]
+        item["late"] += session["late"]
+        item["absent"] += session["absent"]
+        item["left_early"] += session["left_early"]
+
+    result = []
+    for item in grouped.values():
+        total = item["students_total"]
+        item["attendance_pct"] = (
+            round(((item["present"] + item["late"]) / total) * 100, 1) if total else 0.0
+        )
+        result.append(item)
+    return sorted(result, key=lambda x: x["period"])
+
+
+def list_session_events(session_id: int, limit: int = 200):
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT e.event_time, e.event_type, e.message, s.name, s.roll_number
+            FROM attendance_events e
+            JOIN attendance a ON a.id = e.attendance_id
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ?
+            ORDER BY e.id DESC
+            LIMIT ?
+            """,
+            (session_id, int(limit)),
+        ).fetchall()
 

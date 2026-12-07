@@ -13,13 +13,16 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from auth import require_login
 from database import (
     apply_manual_correction,
     create_session,
     end_session,
     get_active_session,
     list_session_attendance,
+    log_unknown_face,
     mark_seen,
+    push_notification,
 )
 from face_capture import FaceCapture
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
@@ -29,6 +32,8 @@ def pil_to_bgr(uploaded_file):
     image = Image.open(uploaded_file).convert("RGB")
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
+
+require_login()
 
 st.title("Phase 4 - Class Attendance")
 st.caption("Set class timing, recognize students, and mark Present/Late/Absent.")
@@ -95,6 +100,12 @@ if mode == "Browser camera snapshot":
             st.stop()
         st.image(draw_results(frame, results), channels="BGR")
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        unknown = [r for r in results if not r["known"]]
+        if unknown:
+            worst = max(r["confidence"] for r in unknown)
+            if log_unknown_face(active["id"], worst):
+                st.toast("Unknown face detected!", icon="🚨")
+            st.warning(f"Unknown face detected ({len(unknown)}). The alert is on the dashboard.")
         messages = []
         for r in results:
             if not r["known"]:
@@ -125,6 +136,11 @@ else:
                 annotated = cv2.cvtColor(draw_results(frame, results), cv2.COLOR_BGR2RGB)
                 frame_slot.image(annotated, channels="RGB", caption=f"Attendance frame {i}")
                 now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                unknown = [r for r in results if not r["known"]]
+                if unknown:
+                    worst = max(r["confidence"] for r in unknown)
+                    if log_unknown_face(active["id"], worst):
+                        msg_slot.warning("Unknown face detected and logged.")
                 for r in results:
                     if not r["known"]:
                         continue
@@ -136,7 +152,9 @@ else:
                 time.sleep(0.10)
             msg_slot.info("Scan finished. You can run again.")
         except Exception as exc:
+            push_notification(active["id"], "CAMERA_ERROR", f"Camera/recognition error: {exc}")
             msg_slot.error(f"Camera/recognition error: {exc}")
+            st.toast("Camera failure recorded on the dashboard.", icon="⚠️")
         finally:
             camera.stop()
 

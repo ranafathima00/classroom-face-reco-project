@@ -17,16 +17,22 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from auth import require_login
 from config import EARLY_EXIT_EXTRA_MINUTES
 from database import (
     clear_left_early,
+    end_break,
     end_session,
     get_active_session,
+    get_open_break,
     list_session_attendance,
+    log_unknown_face,
     mark_exit_alert,
     mark_left_early,
     mark_seen,
+    push_notification,
     set_permitted_exit,
+    start_break,
 )
 from face_capture import FaceCapture
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
@@ -45,6 +51,8 @@ def play_beep():
     except Exception:
         pass
 
+
+require_login()
 
 st.title("Phase 6 - Attendance + Exit Alerts")
 st.caption("Marks attendance and alerts when a present student goes missing.")
@@ -69,7 +77,20 @@ st.info(
 
 # Controls
 control1, control2, control3 = st.columns(3)
-break_on = control1.toggle("Pause alerts (break)", value=False)
+open_break = get_open_break(active["id"])
+break_on = open_break is not None
+if break_on:
+    control1.warning(f"On break since {open_break['started_at']}")
+    if control1.button("End break"):
+        info = end_break(active["id"])
+        if info:
+            st.success(f"Break ended. Duration: {info['seconds']} sec.")
+        st.rerun()
+else:
+    if control1.button("Start break (pause alerts)"):
+        start_break(active["id"], "Teacher break")
+        st.success("Break started. Alerts are paused.")
+        st.rerun()
 sound_on = control2.toggle("Sound alert", value=True)
 if control3.button("End class session"):
     flagged = end_session(active["id"])
@@ -129,6 +150,12 @@ if run:
 
             seen_now = now_str()
             seen_rolls = set()
+            unknown = [r for r in results if not r["known"]]
+            if unknown and log_unknown_face(active["id"], max(r["confidence"] for r in unknown)):
+                alerts.append("UNKNOWN FACE: an unregistered person is in the camera view.")
+                alert_slot.error("\n\n".join(alerts[-5:]))
+                if sound_on:
+                    play_beep()
             for r in results:
                 if not r["known"]:
                     continue
@@ -183,7 +210,9 @@ if run:
         msg_slot.info("Monitored scan finished. Alerts stop when scan ends or class ends.")
     except RuntimeError as exc:
         # Camera errors must be shown as camera errors, not missing alerts.
+        push_notification(active["id"], "CAMERA_ERROR", f"Camera error during monitoring: {exc}")
         st.error(f"Camera error (students were NOT marked missing): {exc}")
+        st.toast("Camera failure recorded on the dashboard.", icon="⚠️")
     except Exception as exc:
         st.error(f"Error: {exc}")
     finally:

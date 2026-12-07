@@ -13,6 +13,8 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from auth import require_login
+from database import log_unknown_face, push_notification
 from face_capture import FaceCapture
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
 
@@ -21,6 +23,8 @@ def pil_to_bgr(uploaded_file):
     image = Image.open(uploaded_file).convert("RGB")
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
+
+require_login()
 
 st.title("Phase 3 - Live Multi-Face Recognition")
 st.caption("Recognizes several students at once. Known = green, Unknown = red.")
@@ -53,6 +57,11 @@ if mode == "Browser camera snapshot":
             st.stop()
 
         st.image(draw_results(frame, results), channels="BGR", caption="Recognition result")
+        unknown = [r for r in results if not r["known"]]
+        if unknown:
+            if log_unknown_face(None, max(r["confidence"] for r in unknown)):
+                st.toast("Unknown face detected!", icon="🚨")
+            st.warning(f"Unknown face detected ({len(unknown)}). Check the dashboard alerts.")
         if not results:
             st.warning("No faces detected.")
         else:
@@ -101,6 +110,9 @@ else:
                 frame_slot.image(annotated, channels="RGB", caption=f"Live frame {frame_no}")
 
                 now = time.strftime("%H:%M:%S")
+                unknown = [r for r in results if not r["known"]]
+                if unknown:
+                    log_unknown_face(None, max(r["confidence"] for r in unknown))
                 for r in results:
                     key = (
                         r["roll_number"]
@@ -127,6 +139,7 @@ else:
 
             info_slot.info("Reached frame limit. Click Start to run again.")
         except Exception as exc:
+            push_notification(None, "CAMERA_ERROR", f"Live recognition camera error: {exc}")
             info_slot.error(f"Camera/recognition error: {exc}")
         finally:
             camera.stop()
