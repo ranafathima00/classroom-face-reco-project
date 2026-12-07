@@ -1,0 +1,162 @@
+"""Phase 6: attendance with exit/return alerts.
+
+Adds:
+- missing alert when a present student is not seen for N minutes
+- return detection + time away
+- permitted exit (no alert)
+- break pause
+- class-end stops alerts
+- camera error shown as error (no missing marks)
+"""
+
+from datetime import datetime, timedelta
+import time
+
+import cv2
+import numpy as np
+import streamlit as st
+from PIL import Image
+
+from database import (
+    end_session,
+    get_active_session,
+    list_session_attendance,
+    mark_exit_alert,
+    mark_seen,
+    set_permitted_exit,
+)
+from face_capture import FaceCapture
+from recognition import RecognitionError, draw_results, model_status, recognize_frame
+
+
+def now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def play_beep():
+    # Server-side beep on Windows; safe no-op elsewhere.
+    try:
+        import winsound
+
+        winsound.Beep(1200, 700)
+    except Exception:
+        pass
+
+
+st.title("Phase 6 - Attendance + Exit Alerts")
+st.caption("Marks attendance and alerts when a present student goes missing.")
+
+ready, status = model_status()
+if ready:
+    st.success(status)
+else:
+    st.warning(status)
+
+active = get_active_session()
+active = dict(active) if active else None
+if not active:
+    st.warning("No active class session. Start one in Phase4 Attendance page.")
+    st.stop()
+
+st.info(
+    f"Active session #{active['id']}: {active['subject']} / {active['class_name']} | "
+    f"Start {active['start_time']} | End {active['end_time']} | "
+    f"Late limit {active['late_limit_minutes']} min | Missing alert {active['missing_alert_minutes']} min"
+)
+
+# Controls
+control1, control2, control3 = st.columns(3)
+break_on = control1.toggle("Pause alerts (break)", value=False)
+sound_on = control2.toggle("Sound alert", value=True)
+if control3.button("End class session"):
+    end_session(active["id"])
+    st.success("Class ended. Alerts stopped.")
+    st.rerun()
+
+rows = [dict(r) for r in list_session_attendance(active["id"])]
+rolls = [r["roll_number"] for r in rows]
+if rolls:
+    selected_roll = st.selectbox("Select student for permitted exit", rolls)
+    p1, p2 = st.columns(2)
+    if p1.button("Mark permitted exit"):
+        set_permitted_exit(active["id"], selected_roll, True)
+        st.success(f"{selected_roll} marked as permitted exit.")
+        st.rerun()
+    if p2.button("Clear permitted exit"):
+        set_permitted_exit(active["id"], selected_roll, False)
+        st.success(f"{selected_roll} permitted exit cleared.")
+        st.rerun()
+
+max_frames = st.number_input("Frames to run", min_value=10, max_value=1000, value=180, step=10)
+run = st.button("Start monitored attendance scan")
+
+frame_slot = st.empty()
+alert_slot = st.empty()
+msg_slot = st.empty()
+
+if run:
+    camera = FaceCapture()
+    try:
+        camera.start()
+        recent = []
+        alerts = []
+        missing_limit = int(active["missing_alert_minutes"]) * 60
+        for i in range(1, int(max_frames) + 1):
+            frame = camera.read_frame()  # if camera fails, exception => camera error shown
+            results = recognize_frame(frame)
+            frame_slot.image(cv2.cvtColor(draw_results(frame, results), cv2.COLOR_BGR2RGB), channels="RGB", caption=f"Frame {i}")
+
+            seen_now = now_str()
+            seen_rolls = set()
+            for r in results:
+                if not r["known"]:
+                    continue
+                seen_rolls.add(r["roll_number"])
+                info = mark_seen(active["id"], r["roll_number"], seen_now, int(active["late_limit_minutes"]), active["start_time"])
+                if info and info.get("first_time"):
+                    recent.append(f"{seen_now} - {info['name']} ({info['roll_number']}) {info['status']}")
+                if info and info.get("returned"):
+                    recent.append(f"{seen_now} - {info['name']} ({info['roll_number']}) RETURNED after {info.get('away_seconds', 0)} sec")
+
+            # Exit alert check (only for students already seen/present, not permitted, not on break).
+            if not break_on:
+                rows_now = [dict(r) for r in list_session_attendance(active["id"])]
+                now_dt = datetime.strptime(seen_now, "%Y-%m-%d %H:%M:%S")
+                for r in rows_now:
+                    if not r["first_seen"] or r["permitted_exit"]:
+                        continue
+                    if r["roll_number"] in seen_rolls:
+                        continue
+                    last_seen = datetime.strptime(r["last_seen"], "%Y-%m-%d %H:%M:%S")
+                    away = (now_dt - last_seen).total_seconds()
+                    if away >= missing_limit:
+                        created = mark_exit_alert(active["id"], r["roll_number"], seen_now, r["last_seen"])
+                        if created:
+                            msg = f"ALERT: {r['name']}, Roll No {r['roll_number']} has been missing since {r['last_seen']}"
+                            alerts.append(msg)
+                            alert_slot.error("\n\n".join(alerts[-5:]))
+                            if sound_on:
+                                play_beep()
+
+            if recent:
+                msg_slot.success("Events:\n" + "\n".join(recent[-10:]))
+            time.sleep(0.2)
+
+        msg_slot.info("Monitored scan finished. Alerts stop when scan ends or class ends.")
+    except RuntimeError as exc:
+        # Camera errors must be shown as camera errors, not missing alerts.
+        st.error(f"Camera error (students were NOT marked missing): {exc}")
+    except Exception as exc:
+        st.error(f"Error: {exc}")
+    finally:
+        try:
+            camera.stop()
+        except Exception:
+            pass
+
+st.subheader("Attendance table")
+rows = [dict(r) for r in list_session_attendance(active["id"])]
+if rows:
+    st.dataframe(rows, hide_index=True, use_container_width=True)
+else:
+    st.warning("No students found for this class.")

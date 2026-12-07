@@ -1,0 +1,297 @@
+# Classroom Student Face Recognition Attendance System with Exit Alerts
+
+**Current stage: Phase 1 - Setup + Student Registration.**
+
+This phase creates the project, database and a beginner-friendly Tkinter window
+to register students with 5-10 webcam face photos. Recognition, attendance,
+exit alerts and reports come in later phases.
+
+---
+
+## 1. Folder structure
+
+```text
+CLASSRFACE RECOproject/
+├─ .git/                       # existing GitHub repository connection
+├─ .gitignore                  # keeps database/face photos out of Git
+├─ main.py                     # desktop entry point (Tkinter)
+├─ app_streamlit.py            # browser localhost version
+├─ RUN_BROWSER.bat             # batch browser launcher
+├─ RUN_DESKTOP.bat             # batch desktop launcher
+├─ launcher.py                 # Python source for the EXE launcher
+├─ BUILD_LAUNCHER.bat          # rebuilds the EXE
+├─ ClassroomAttendanceLauncher.exe  # double-click browser launcher
+├─ config.py                   # all settings in one place
+├─ database.py                 # SQLite setup + helper functions
+├─ face_capture.py             # webcam + face detection + crop saving
+├─ recognition.py              # Phase 2 LBPH engine
+├─ pages/
+│  └─ 1_Phase2_Recognition.py  # Streamlit Phase 2 test page
+├─ register_student.py         # Tkinter registration GUI
+├─ requirements.txt            # Python packages
+├─ README.md                   # this guide
+└─ data/
+   ├─ attendance.db            # created automatically on first run
+   └─ faces/
+      └─ .gitkeep              # keeps this folder in Git
+         <roll_number>/*.jpg   # created when you register a student
+```
+
+---
+
+## 2. Installation (Windows, no GPU needed)
+
+You already have Python 3.13 installed.
+
+Open PowerShell in this folder:
+
+```powershell
+cd "C:\Users\USER\Documents\CLASSRFACE RECOproject"
+
+# Create an isolated virtual environment
+python -m venv .venv
+
+# Activate it
+.venv\Scripts\activate
+
+# Upgrade pip and install packages
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+# Run Phase 1
+python main.py
+```
+
+If `python -m venv .venv` fails, try:
+
+```powershell
+py -3.13 -m venv .venv
+```
+
+If `python main.py` says the command is not found, activate the venv again or
+use `.\.venv\Scripts\python.exe main.py`.
+
+To leave the virtual environment later, type `deactivate`.
+
+---
+
+## 2b. Browser localhost version (Streamlit)
+
+The same registration can be done in a browser at **http://localhost:8501**.
+
+Easiest way: double-click `RUN_BROWSER.bat`.
+
+Or run manually:
+
+```powershell
+cd "C:\Users\USER\Documents\CLASSRFACE RECOproject"
+.venv\Scripts\activate
+streamlit run app_streamlit.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Streamlit opens the browser automatically. If not, open:
+
+```text
+http://127.0.0.1:8501
+```
+
+Use `127.0.0.1` instead of `localhost` to avoid IPv6/DNS problems on Windows.
+
+Two camera sources are available in the page:
+
+| Mode |How it works|
+|---|---|
+| **Browser camera (recommended)** | `st.camera_input` asks browser permission and sends each photo to Python. Click **Retake** for the next pose. |
+| **OpenCV laptop camera** | Python grabs a frame directly from the local webcam. Works only because Streamlit runs on this laptop, not on a remote server. |
+
+Both modes save into the **same** `data/faces/` folder and the **same** SQLite database as the Tkinter version.
+
+> `localhost` means only this laptop can open it. It is not public hosting.
+
+---
+
+## 2c. Double-click EXE launcher
+
+For the easiest start, double-click:
+
+```text
+ClassroomAttendanceLauncher.exe
+```
+
+It will:
+
+1. start the Streamlit server on `127.0.0.1:8501` if it is not already running,
+2. open `http://127.0.0.1:8501` in your default browser,
+3. show a small window with **Open browser again** and **Stop server & exit**.
+
+If you change `launcher.py`, rebuild the EXE by double-clicking `BUILD_LAUNCHER.bat`.
+
+The EXE is ignored by Git because it is a build file. The source `launcher.py`
+is committed instead.
+
+---
+
+## 3. Database design (created automatically)
+
+`database.py` creates these tables on first run:
+
+| Table |Purpose|
+|---|---|
+| `students` | name, unique roll number, class, created time |
+| `face_images` | file path of each registration photo, linked to a student |
+| `class_sessions` | subject, class, start/end time, late limit, missing-alert minutes, breaks |
+| `attendance` | one row per student per class, status, first/last seen, time away, manual corrections |
+| `attendance_events` | timeline: entry, exit alert, return, permitted exit, breaks, class end, corrections |
+
+Important design choices:
+
+- `roll_number` is **UNIQUE**, so the same student cannot be registered twice.
+- Face image paths are stored **relative** to the project folder, e.g.
+  `data/faces/2024CSE001/20261127_101530_123456.jpg`.
+- `ON DELETE CASCADE` means deleting a student later automatically removes
+  their face-image rows and attendance history rows. (You will still delete the
+  actual image files in the delete feature.)
+- Foreign keys are enabled on every connection.
+
+---
+
+## 4. How registration works
+
+1. Type **Name**, **Roll number**, **Class**.
+2. Choose how many photos (5-10, default 10).
+3. Click **Start camera**.
+4. Keep exactly one face in front of the camera.
+5. Either:
+   - click **Capture photo** / press **Space** for each photo, or
+   - click **Auto capture: OFF** to turn it ON (one photo every 0.8 seconds).
+6. Click **Save student** once at least 5 photos are captured.
+
+The app draws a green box when exactly one face is found. If no face or several
+faces are found, it tells you instead of saving a bad photo.
+
+---
+
+## 5. Testing Phase 1
+
+Do this after running `python main.py`:
+
+1. Register `Test Student`, roll `TEST001`, class `CSE-A`, with 5 photos.
+2. Confirm the green message says the student was saved.
+3. Check the files exist:
+
+   ```powershell
+   Get-ChildItem data\faces\TEST001
+   ```
+
+4. Check the database:
+
+   ```powershell
+   python -c "from database import list_students; [print(dict(r)) for r in list_students()]"
+   ```
+
+   You should see `photo_count = 5`.
+
+5. Try registering `TEST001` again. It must be rejected as a duplicate.
+6. Close and reopen the app. The student should still be listed via the command
+   in step 4.
+7. Open Windows Camera privacy settings and confirm desktop apps may use the
+   camera if your webcam does not open.
+
+---
+
+## 5b. Phase 2 - Recognition engine
+
+`face_recognition` was tried, but `dlib` has no wheel for Python 3.13 on Windows
+and tried to compile with Visual C++. It failed, so the project uses the
+**OpenCV LBPH fallback** as planned.
+
+Files:
+
+- `recognition.py` - trains the model and recognises faces
+- `pages/1_Phase2_Recognition.py` - Streamlit test page
+- `data/lbph_model.yml` + `data/lbph_labels.json` - generated model files (ignored by Git)
+
+### Test it
+
+1. Start the app with `ClassroomAttendanceLauncher.exe`.
+2. In the Streamlit sidebar, open **Phase2 Recognition** (direct link:
+   `http://127.0.0.1:8501/Phase2_Recognition`).
+3. Click **Build / refresh recognition model**.
+4. Use either camera source and click **Recognize this photo**.
+5. Known students get a **green** box with name/roll number. Strangers get a
+   **red** box labelled **Unknown**.
+
+If some students are skipped, the page lists their missing image files. Those
+students must be re-registered before recognition can work for them.
+
+### Tuning
+
+`LBPH_CONFIDENCE_MAX` is in `config.py` (default `90.0`).
+
+- Lower it (e.g. `70`) if strangers are wrongly matched.
+- Raise it (e.g. `110`) if real students show as Unknown too often.
+
+### Self-check result
+
+A full train → detect → recognise test passed on a real saved face crop with
+confidence `43.2`.
+
+---
+
+## 6. Common errors and fixes
+
+| Error |Fix|
+|---|---|
+| `Camera could not be opened` | Close Teams/Zoom/Skype, check Windows camera privacy, try another USB port, or change `CAMERA_INDEX` in `config.py` to `1`. |
+| `Camera stopped responding` | Reconnect webcam, stop camera, then start again. Phase 9 will handle this without marking students missing. |
+| `No face detected` | Improve lighting, move closer, remove cap/mask, look at the lens. |
+| `2 faces detected` | Only one student should be in frame while registering. |
+| `Roll number may contain only...` | Use letters, numbers, `-` or `_`. Example: `2024CSE001`. |
+| `duplicate roll number` | Use a different roll number or delete the old student later. |
+| `face-recognition / dlib error` | Expected on this Python 3.13 setup. We use OpenCV LBPH instead. Do not install dlib unless Visual C++ is available. |
+| `LBPH is not available` | You installed `opencv-python`. Run `pip uninstall -y opencv-python` then `pip install opencv-contrib-python`. |
+| Students skipped while training | Their photo files were deleted. Re-register those students. |
+| `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
+
+---
+
+## 7. Limitations so far
+
+- LBPH is less accurate than dlib/face_recognition. It works on a CPU but needs
+  good lighting and several clear photos per student.
+- Haar cascade can miss faces in dim light, at sharp angles, or with masks.
+- Rebuild the model whenever a student is added, deleted or re-photographed.
+- The Streamlit page is local-only (`localhost`). To host it publicly you would
+  need a server plus HTTPS, and browser camera permission; the OpenCV mode would
+  not work remotely.
+- Photos are stored as small 200x200 crops to keep the project fast on a laptop
+  without a GPU.
+- Face images are personal data. They are ignored by Git on purpose. Do not
+  email or upload them without permission.
+- Manual attendance corrections, delete student, exit alerts and CSV export are
+  planned for later phases.
+
+---
+
+## 8. What comes next (after your confirmation)
+
+- **Phase 3:** live multi-face recognition page with a proper teacher view.
+- **Phase 4:** class setup (subject, start/end, late limit, breaks).
+- **Phase 5:** Present/Late/Absent with first-seen time.
+- **Phase 6:** exit alerts, return events, permit-exit button, pause during breaks, stop at class end.
+- **Phase 7:** report table and CSV export.
+- **Phase 8:** delete student with data + manual corrections.
+- **Phase 9:** camera failure handling and final testing.
+
+
+## 9. Final testing checklist
+
+- Register 2 students with 5-10 photos each.
+- Build model in Phase 2.
+- Test recognition (known + unknown face).
+- Start class session in Phase 4 (correct class name).
+- Confirm Present/Late/Absent marking.
+- In Phase 6, test missing alert, return, permitted exit, break pause, and class end.
+- Unplug/block camera during scan: app should show camera error and must NOT mark students missing.
+- Export CSV report in Phase 7 and test manual correction.
+- Delete a test student in Manage Students and rebuild model.

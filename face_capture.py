@@ -1,0 +1,128 @@
+"""Webcam helpers for student registration.
+
+Phase 1 uses OpenCV's Haar cascade to DETECT a face while taking photos.
+Later we can add face_recognition (or an OpenCV LBPH fallback) for RECOGNITION.
+Detection is enough for registration and avoids dlib installation problems.
+"""
+
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+
+from config import CAMERA_INDEX, FACE_DIR, normalise_roll_number
+
+
+class FaceCapture:
+    """Open/close the webcam, detect one face, crop it, and save it."""
+
+    def __init__(self) -> None:
+        cascade_file = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        self.cascade = cv2.CascadeClassifier(str(cascade_file))
+        if self.cascade.empty():
+            raise RuntimeError(
+                "Face detection model could not be loaded. "
+                "Reinstall opencv-python: pip install --force-reinstall opencv-python"
+            )
+        self.cap = None
+
+    # -----------------------------------------------------------------------
+    # Camera lifecycle
+    # -----------------------------------------------------------------------
+    def start(self) -> None:
+        """Open the camera. CAP_DSHOW usually works better on Windows."""
+        if self.is_opened():
+            return
+
+        self.cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
+        if not self.cap.isOpened():
+            self.cap.release()
+            self.cap = None
+            raise RuntimeError(
+                "Camera could not be opened. Close Teams/Zoom/skype, check Windows "
+                "camera privacy settings, then try again."
+            )
+
+    def is_opened(self) -> bool:
+        return self.cap is not None and self.cap.isOpened()
+
+    def stop(self) -> None:
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
+    def read_frame(self):
+        """Return one BGR frame or raise a friendly error if camera stopped."""
+        if not self.is_opened():
+            raise RuntimeError("Camera is not running.")
+
+        ok, frame = self.cap.read()
+        if not ok or frame is None:
+            raise RuntimeError(
+                "Camera stopped responding. Check the USB/webcam connection."
+            )
+        return frame
+
+    # -----------------------------------------------------------------------
+    # Face detection and saving
+    # -----------------------------------------------------------------------
+    def detect_faces(self, frame):
+        """Detect ALL faces in a frame.
+
+        Returns a list of (crop, bbox) pairs. Each crop is 200x200 BGR.
+        Used by Phase 2 recognition for several students at once.
+        """
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = self.cascade.detectMultiScale(
+            gray,
+            scaleFactor=1.1,
+            minNeighbors=5,
+            minSize=(80, 80),
+        )
+
+        results = []
+        for x, y, w, h in faces:
+            # Add padding so the whole face (chin/forehead) is included.
+            padding = int(0.25 * max(w, h))
+            x1 = max(0, x - padding)
+            y1 = max(0, y - padding)
+            x2 = min(frame.shape[1], x + w + padding)
+            y2 = min(frame.shape[0], y + h + padding)
+
+            crop = frame[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+
+            crop = cv2.resize(crop, (200, 200), interpolation=cv2.INTER_AREA)
+            results.append((crop, (x1, y1, x2, y2)))
+
+        return results
+
+    def detect_one_face(self, frame):
+        """Detect exactly one face (used during registration).
+
+        Returns (crop, face_count, bbox).
+        """
+        faces = self.detect_faces(frame)
+        if len(faces) != 1:
+            return None, len(faces), None
+
+        crop, bbox = faces[0]
+        return crop, 1, bbox
+
+    def save_crop(self, crop, roll_number: str) -> Path:
+        """Save a face crop into data/faces/<roll_number>/<timestamp>.jpg."""
+        safe_roll = normalise_roll_number(roll_number)
+        folder = FACE_DIR / safe_roll
+        folder.mkdir(parents=True, exist_ok=True)
+
+        filename = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".jpg"
+        path = folder / filename
+
+        success = cv2.imwrite(
+            str(path), crop, [int(cv2.IMWRITE_JPEG_QUALITY), 95]
+        )
+        if not success:
+            raise RuntimeError(f"Could not write image: {path}")
+
+        return path

@@ -1,0 +1,65 @@
+"""Central settings for the Classroom Face Attendance project.
+
+Beginner note:
+Keep configurable values in ONE place. When you want to change the camera,
+minimum number of registration photos, or late limit later, edit this file.
+"""
+
+from pathlib import Path
+import re
+
+
+# ---------------------------------------------------------------------------
+# Folders and files
+# ---------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+FACE_DIR = DATA_DIR / "faces"
+DB_PATH = DATA_DIR / "attendance.db"
+
+# Phase 2 recognition files (generated automatically)
+MODEL_PATH = DATA_DIR / "lbph_model.yml"
+LABELS_PATH = DATA_DIR / "lbph_labels.json"
+
+# LBPH gives a confidence number: LOWER is better.
+# Anything above this is labelled Unknown. Lower the number to be stricter.
+LBPH_CONFIDENCE_MAX = 70.0
+
+
+# ---------------------------------------------------------------------------
+# Webcam / registration defaults
+# ---------------------------------------------------------------------------
+CAMERA_INDEX = 0          # 0 is usually the built-in laptop camera
+MIN_PHOTOS = 5            # teacher requirement: 5-10 photos
+MAX_PHOTOS = 10
+DEFAULT_PHOTOS = 10
+AUTO_CAPTURE_DELAY = 0.8  # seconds between automatic captures
+
+
+# ---------------------------------------------------------------------------
+# Roll number safety
+# ---------------------------------------------------------------------------
+# We use the roll number as a folder name. Only allow simple characters so a
+# student cannot accidentally create strange paths.
+ROLL_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
+
+
+def normalise_roll_number(value: str) -> str:
+    """Return a clean roll number or raise a friendly ValueError."""
+    roll = (value or "").strip()
+    if not ROLL_PATTERN.fullmatch(roll):
+        raise ValueError(
+            "Roll number may contain only letters, numbers, '-' and '_' "
+            "(maximum 50 characters)."
+        )
+    return roll
+
+
+def relative_to_base(path: Path) -> str:
+    """Store paths relative to the project folder, not as C:\\Users\\... paths."""
+    return path.resolve().relative_to(BASE_DIR).as_posix()
+
+
+def absolute_from_relative(relative_path: str) -> Path:
+    """Turn a stored relative path back into a usable Windows path."""
+    return (BASE_DIR / relative_path).resolve()

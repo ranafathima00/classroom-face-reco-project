@@ -1,0 +1,24 @@
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+
+# Local database and student face images (personal data - do not commit)
+data/*.db
+data/faces/*
+!data/faces/.gitkeep
+data/lbph_model.yml
+data/lbph_labels.json
+
+# PyInstaller build output
+build_launcher/
+*.spec
+ClassroomAttendanceLauncher.exe
+
+# Logs / OS files
+*.log
+Thumbs.db
+desktop.ini
