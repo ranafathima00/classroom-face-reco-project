@@ -205,8 +205,10 @@ Python logic:
   login and every other feature behaves exactly as before.
 
 The theme is additive: it polishes buttons, tabs, inputs and progress bars and
-adds the hero banner, KPI cards and feature grid. It never touches the database,
-face data or the other pages.
+adds the hero banner, KPI cards and feature grid. It also styles the sidebar
+(logo, pill navigation with an active accent, profile chips and a full-width log
+out button) and is injected by `require_login()`, so every page uses the same
+modern look. It never touches the database, face data or page logic.
 
 ---
 

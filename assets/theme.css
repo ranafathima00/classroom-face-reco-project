@@ -58,6 +58,10 @@ body,
 .block-container {
     padding-top: 2.2rem;
     padding-bottom: 3.5rem;
+}
+
+/* The front page reads best at a narrower measure; data pages stay wide. */
+.block-container:has(.cf-hero) {
     max-width: 1200px;
 }
 
@@ -659,15 +663,145 @@ footer,
     box-shadow: var(--cf-shadow-sm);
 }
 
-/* Sidebar */
+/* --------------------------------------------------------------------------
+   Sidebar
+   -------------------------------------------------------------------------- */
 [data-testid="stSidebar"] {
-    background: rgba(255, 255, 255, 0.72);
+    background: linear-gradient(180deg, #ffffff 0%, #fbfcff 58%, #f5f7fd 100%);
     border-right: 1px solid var(--cf-line);
-    backdrop-filter: blur(14px);
+    box-shadow: 12px 0 40px -32px rgba(16, 24, 40, 0.45);
 }
 
-[data-testid="stSidebar"] a {
+[data-testid="stSidebarContent"] {
+    padding-bottom: 1rem;
+}
+
+/* Brand logo */
+[data-testid="stSidebarHeader"] {
+    padding: 0.9rem 1rem 0.35rem;
+}
+
+[data-testid="stSidebarHeader"] img {
+    max-height: 38px;
     border-radius: 10px;
+}
+
+[data-testid="stSidebarCollapseButton"] button {
+    border-radius: 10px;
+    color: var(--cf-muted);
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+[data-testid="stSidebarCollapseButton"] button:hover {
+    background: rgba(99, 102, 241, 0.09);
+    color: var(--cf-brand);
+}
+
+/* Navigation */
+[data-testid="stSidebarNav"] {
+    padding: 0.35rem 0.7rem 0.5rem;
+}
+
+[data-testid="stSidebarNavItems"] {
+    gap: 2px;
+}
+
+[data-testid="stSidebarNavLinkContainer"] {
+    margin: 1px 0;
+}
+
+[data-testid="stSidebarNavLink"] {
+    display: flex;
+    align-items: center;
+    padding: 9px 12px;
+    border-radius: 11px;
+    border: 1px solid transparent;
+    font-weight: 550;
+    color: #475569;
+    text-decoration: none;
+    transition: background 0.16s ease, color 0.16s ease,
+        border-color 0.16s ease, transform 0.16s ease;
+}
+
+[data-testid="stSidebarNavLink"]:hover {
+    background: rgba(99, 102, 241, 0.08);
+    border-color: rgba(99, 102, 241, 0.16);
+    color: #4338ca;
+    transform: translateX(2px);
+}
+
+[data-testid="stSidebarNavLink"][aria-current="page"] {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(6, 182, 212, 0.13));
+    border-color: rgba(99, 102, 241, 0.30);
+    color: #3730a3;
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 0 var(--cf-brand);
+}
+
+[data-testid="stSidebarNavLink"][aria-current="page"]:hover {
+    transform: none;
+}
+
+[data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"] p {
+    font-size: 0.90rem;
+}
+
+[data-testid="stSidebarNavViewButton"] {
+    margin: 0.4rem 0.7rem 0;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px dashed rgba(99, 102, 241, 0.35);
+    color: var(--cf-brand);
+    font-weight: 600;
+    background: rgba(99, 102, 241, 0.05);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+[data-testid="stSidebarNavViewButton"]:hover {
+    background: rgba(99, 102, 241, 0.10);
+    border-color: rgba(99, 102, 241, 0.55);
+}
+
+[data-testid="stSidebarNavSeparator"] {
+    height: 1px;
+    margin: 0.8rem 1rem;
+    background: linear-gradient(90deg, transparent, var(--cf-line) 20%, var(--cf-line) 80%, transparent);
+}
+
+/* Signed-in summary chips */
+[data-testid="stSidebarUserContent"] {
+    padding: 0.4rem 1rem 1rem;
+}
+
+[data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] {
+    padding: 7px 11px;
+    margin-bottom: 6px;
+    border-radius: 11px;
+    background: rgba(99, 102, 241, 0.06);
+    border: 1px solid rgba(99, 102, 241, 0.12);
+    color: #475569;
+}
+
+[data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] p {
+    font-size: 0.80rem;
+    margin: 0;
+}
+
+/* Full-width log-out button: the sidebar stack centres its children, so stretch
+   the stack and every wrapper down to the button itself. */
+[data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] {
+    align-items: stretch !important;
+}
+
+[data-testid="stSidebarUserContent"] [data-testid="stElementContainer"],
+[data-testid="stSidebarUserContent"] [data-testid="stButton"],
+[data-testid="stSidebarUserContent"] [data-testid="stButton"] > button {
+    width: 100% !important;
+}
+
+[data-testid="stSidebarUserContent"] [data-testid="stButton"] > button {
+    padding: 0.46rem 1rem;
+    font-size: 0.88rem;
 }
 
 /* Footer line */

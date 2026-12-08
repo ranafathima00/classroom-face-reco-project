@@ -29,7 +29,7 @@ from biometrics import encrypt_face_files, load_face_image
 from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
-from ui_theme import feature_cards, footer, hero, inject_theme, section, stat_cards
+from ui_theme import feature_cards, footer, hero, section, stat_cards
 
 
 st.set_page_config(
@@ -37,9 +37,6 @@ st.set_page_config(
     page_icon=":camera:",
     layout="wide",
 )
-
-# Front page look: custom CSS from assets/theme.css (also styles the login screen).
-inject_theme()
 
 init_db()
 _user = require_login()

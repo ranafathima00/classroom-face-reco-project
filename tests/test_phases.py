@@ -574,6 +574,7 @@ def test_front_page_theme_assets():
     assert ".cf-orb" in css
     assert ".cf-stat" in css
     assert ".cf-card" in css
+    assert "stSidebarNavLink" in css
     assert "@media" in css
     assert "prefers-reduced-motion" in css
 

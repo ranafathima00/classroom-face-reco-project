@@ -19,6 +19,8 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from pathlib import Path
+
 from database import (
     attempt_login,
     count_active_emergencies,
@@ -245,10 +247,8 @@ def _totp_screen() -> None:
 
 
 def _password_screen() -> None:
-    # Imported here so auth.py has no import-time dependency on the UI layer.
-    from ui_theme import hero, inject_theme
+    from ui_theme import hero
 
-    inject_theme()
     hero(
         title="Welcome back -",
         highlight="sign in to continue.",
@@ -320,8 +320,23 @@ def _password_screen() -> None:
         _fingerprint_login_screen()
 
 
+def _sidebar_logo() -> None:
+    """Show the app icon at the top of the sidebar (best effort)."""
+    try:
+        logo_path = Path(__file__).resolve().parent / "assets" / "app.png"
+        if logo_path.exists():
+            st.logo(str(logo_path))
+    except Exception:
+        pass
+
+
 def require_login(roles: list[str] | None = None):
     """Show the login form until a user signs in, then return the user dict."""
+    from ui_theme import inject_theme
+
+    # Every page loads the shared theme so the modern look is consistent.
+    inject_theme()
+
     init_db()
     ensure_default_admin()
 
@@ -350,6 +365,7 @@ def require_login(roles: list[str] | None = None):
     from database import count_unread_notifications
 
     with st.sidebar:
+        _sidebar_logo()
         active_emergencies = count_active_emergencies()
         if active_emergencies:
             latest = list_emergency_alerts(active_only=True, limit=1)
