@@ -57,6 +57,14 @@ MYSQL_CONFIG = {
 MODEL_PATH = DATA_DIR / "lbph_model.yml"
 LABELS_PATH = DATA_DIR / "lbph_labels.json"
 
+# Fingerprint / Windows Hello (WebAuthn) login for admin & teacher accounts.
+# Browsers reject WebAuthn on an IP address, so fingerprint login must be opened
+# at http://localhost:8501 (password and face login work on 127.0.0.1 too).
+# Override with environment variables if you host it on another HTTPS domain.
+WEBAUTHN_RP_ID = os.environ.get("WEBAUTHN_RP_ID", "localhost")
+WEBAUTHN_RP_NAME = os.environ.get("WEBAUTHN_RP_NAME", "Classroom Attendance")
+WEBAUTHN_ORIGIN = os.environ.get("WEBAUTHN_ORIGIN", "http://localhost:8501")
+
 # Staff (admin/teacher) face login files.
 STAFF_FACE_DIR = DATA_DIR / "staff_faces"
 STAFF_MODEL_PATH = DATA_DIR / "staff_lbph_model.yml"

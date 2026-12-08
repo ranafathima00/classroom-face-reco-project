@@ -5,12 +5,16 @@ screenshots to capture, and the questions an examiner is likely to ask.
 
 ## 1. Before the demo (5 minutes)
 
-1. Start the app:
+1. Start the app by double-clicking `ClassroomAttendanceLauncher.exe`
+   (or run the Streamlit command below).
    ```powershell
    .\.venv\Scripts\python.exe -m streamlit run app_streamlit.py --server.address 127.0.0.1 --server.port 8501
    ```
-2. Open **http://127.0.0.1:8501** (not `localhost`).
+2. Open **http://localhost:8501** (use `localhost`, not `127.0.0.1`, so
+   fingerprint login works).
 3. Log in with `admin / admin123` (or the account you created).
+4. On **Security**, confirm fingerprint login is enrolled for the demo account
+   and touch the sensor once to test it before the examiner arrives.
 4. Create a backup: `./.venv/Scripts/python.exe backup.py create --label demo`.
 5. Run the tests once: `./.venv/Scripts/python.exe -m pytest -q`.
 6. Confirm `check_model.py` prints accuracy near 100% for the demo students.
@@ -20,8 +24,8 @@ screenshots to capture, and the questions an examiner is likely to ask.
 
 | Time | Show | Say |
 |---|---|---|
-| 0:00 | Login page | "Access is role-based. Passwords are PBKDF2 hashes; repeated failures lock the account. Admin/teacher can also use face login." |
-| 0:45 | Security page | "Optional TOTP 2FA and staff face-login enrollment. Login attempts and an audit trail are recorded. Face photos are encrypted at rest." |
+| 0:00 | Login page | "Access is role-based. Passwords are PBKDF2 hashes; repeated failures lock the account. Admin/teacher can also use face login or Windows Hello fingerprint login." |
+| 0:45 | Security page | "Optional TOTP 2FA, staff face-login and fingerprint (WebAuthn) enrollment. Login attempts and an audit trail are recorded. Face photos are encrypted at rest." |
 | 1:30 | Privacy page | "Consent and guardian contact are captured at registration. Withdrawal deletes the biometric gallery but keeps attendance history." |
 | 2:30 | Registration | Register a student with 8 photos and a guardian email. "Photos are encrypted immediately." |
 | 4:00 | Recognition page | Build the model, show the accuracy check. |
@@ -32,6 +36,7 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 8:30 | Analytics and Reports | Subject/daily/monthly tables; download CSV, Excel and PDF. |
 | 9:00 | Student Dashboard | Sign in as a student account (or preview one): own attendance %, subjects, history, downloads and messages. |
 | 9:20 | Face login | Log out, sign in from the **Face login** tab with an enrolled admin/teacher face; note 2FA still applies. |
+| 9:30 | Fingerprint login | Open **http://localhost:8501**, go to the **Fingerprint login** tab, enter the username, click **Sign in with fingerprint** and touch the sensor. Show that the server verifies the signature and updates the sign counter. |
 | 9:40 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
@@ -40,7 +45,7 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 
 | File | Page | What must be visible |
 |---|---|---|
-| `01_login.png` | `/` (logged out) | Password login and Face login tabs, first-run hint |
+| `01_login.png` | `/` (logged out) | Password login, Face login and Fingerprint login tabs, first-run hint |
 | `02_registration.png` | `/` | Student details, consent checkbox, guardian fields, captured photos |
 | `03_recognition_model.png` | `/Phase2_Recognition` | Build model result and accuracy |
 | `04_live_recognition.png` | `/Phase3_Live_Recognition` | Two faces with names/boxes, unknown face alert |
@@ -48,12 +53,13 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 | `06_exit_alerts.png` | `/Phase6_ExitAlerts` | Exit alert, return, permitted exit, left early |
 | `07_dashboard.png` | `/Teacher_Dashboard` | Occupancy metrics, chart, timeline |
 | `08_analytics.png` | `/Analytics` | Subject/daily/monthly tables and download buttons |
-| `09_security.png` | `/Security` | 2FA setup, face-login enrollment, encryption status, audit log |
+| `09_security.png` | `/Security` | 2FA setup, face-login and fingerprint enrollment, encryption status, audit log |
 | `10_privacy.png` | `/Privacy` | Consent register and withdrawal controls |
 | `11_notifications.png` | `/Notifications` | Parent and student messages, daily summary |
 | `12_reports_pdf.png` | `/Phase7_Report` | PDF download and corrected attendance |
 | `13_student_dashboard.png` | `/Student_Dashboard` | Student overview, subjects, history and download buttons |
 | `14_face_login.png` | `/` (logged out) | Face login tab with camera and sign-in button |
+| `15_fingerprint_login.png` | `/` (logged out) | Fingerprint login tab with the fingerprint button |
 
 Tip: on Windows press **Win + Shift + S** for a region screenshot, then paste
 into Paint and save as PNG. Do not include real student photos in the report if
@@ -114,13 +120,24 @@ less robust than deep-learning embeddings in poor light.
 **Q: How is the project tested?**
 A: `pytest` covers lockout/2FA, audit logging, consent/withdrawal, parent
 notifications (late, absent, left early), daily summary counts, occupancy,
-student accounts/summary and staff face-login rows. Streamlit `AppTest`
-smoke-tests all 13 pages, and `check_model.py` validates recognition accuracy.
+student accounts/summary, staff face-login rows and fingerprint credential rows.
+Streamlit `AppTest` smoke-tests all 13 pages, and `check_model.py` validates
+recognition accuracy.
+
+**Q: How does fingerprint login work?**
+A: It uses WebAuthn with the Windows Hello platform authenticator. On enrollment
+the browser creates a key pair; the public key and credential id are stored in
+`staff_webauthn_credentials` and the private key never leaves the TPM. On login
+the server sends a random challenge, the sensor signs it, and the server verifies
+the signature with the stored public key and checks the sign counter. No
+fingerprint image is ever stored.
 
 ## 5. Known limitations to state honestly
 
 - CPU LBPH accuracy depends on lighting and photo quality.
 - The browser app is local-only and has no background service.
+- Fingerprint (WebAuthn) login must be opened at `http://localhost:8501`;
+  browsers reject WebAuthn on a raw IP address such as `127.0.0.1`.
 - Email/SMS delivery is optional; without SMTP credentials messages are stored
   in the in-app Notifications page.
 - MySQL was not installed on the development laptop, so only SQLite was
@@ -134,7 +151,7 @@ smoke-tests all 13 pages, and `check_model.py` validates recognition accuracy.
 - [ ] `check_model.py` accuracy reported.
 - [ ] Backup created and listed.
 - [ ] Login, 2FA, consent, notifications demonstrated.
-- [ ] Student dashboard and staff face login demonstrated.
+- [ ] Student dashboard, staff face login and fingerprint login demonstrated.
 - [ ] PDF, Excel and CSV downloaded; present/absent lists checked.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.

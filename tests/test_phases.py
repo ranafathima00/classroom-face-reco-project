@@ -268,3 +268,28 @@ def test_staff_face_login_enrollment_rows():
     assert paths == ["data/staff_faces/fake.jpg"]
     assert db.count_staff_faces(user["id"]) == 0
     assert db.get_user(user["id"])["face_login_enabled"] == 0
+
+
+def test_fingerprint_login_credential_rows():
+    db.create_user("fpadmin", "pass1", "admin")
+    user = next(u for u in db.list_users() if u["username"] == "fpadmin")
+    assert user["fingerprint_enabled"] == 0
+
+    db.add_webauthn_credential(
+        user["id"], "cred-abc", b"public-key", 0, label="Test fingerprint"
+    )
+    assert db.count_webauthn_credentials(user["id"]) == 1
+    row = db.get_webauthn_credential("cred-abc")
+    assert row["public_key"] == b"public-key"
+
+    db.update_webauthn_use("cred-abc", 7)
+    assert db.get_webauthn_credential("cred-abc")["sign_count"] == 7
+
+    db.set_fingerprint_login(user["id"], True, username="fpadmin")
+    assert db.get_user(user["id"])["fingerprint_enabled"] == 1
+    assert db.get_user_by_username("fpadmin")["id"] == user["id"]
+
+    removed = db.delete_webauthn_credentials(user["id"])
+    assert removed == 1
+    assert db.count_webauthn_credentials(user["id"]) == 0
+    assert db.get_user(user["id"])["fingerprint_enabled"] == 0

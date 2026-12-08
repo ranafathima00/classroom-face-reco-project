@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS users (
     totp_secret   VARCHAR(64),
     totp_enabled  TINYINT NOT NULL DEFAULT 0,
     face_login_enabled TINYINT NOT NULL DEFAULT 0,
+    fingerprint_enabled TINYINT NOT NULL DEFAULT 0,
     last_login_at VARCHAR(19),
     last_login_ip VARCHAR(64),
     failed_attempts INT NOT NULL DEFAULT 0,
@@ -118,6 +119,21 @@ CREATE TABLE IF NOT EXISTS staff_face_images (
     captured_at VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
     KEY idx_staff_faces_user (user_id),
     CONSTRAINT fk_staff_face_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Fingerprint / Windows Hello credentials for admin/teacher login
+CREATE TABLE IF NOT EXISTS staff_webauthn_credentials (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    user_id       INT NOT NULL,
+    credential_id VARCHAR(512) NOT NULL UNIQUE,
+    public_key    BLOB NOT NULL,
+    sign_count    INT NOT NULL DEFAULT 0,
+    label         VARCHAR(80),
+    created_at    VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    last_used_at  VARCHAR(19),
+    KEY idx_webauthn_user (user_id),
+    CONSTRAINT fk_webauthn_user FOREIGN KEY (user_id)
         REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

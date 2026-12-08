@@ -12,6 +12,8 @@ Default first-run account:
     password: admin123
 """
 
+import secrets
+
 import cv2
 import numpy as np
 import streamlit as st
@@ -21,11 +23,18 @@ from database import (
     attempt_login,
     ensure_default_admin,
     get_user,
+    get_user_by_username,
     init_db,
     record_successful_login,
     verify_totp,
 )
 from staff_auth import FaceLoginError, recognize_staff_frame, staff_model_status
+from webauthn_auth import (
+    FingerprintError,
+    begin_authentication,
+    finish_authentication,
+    widget as fingerprint_widget,
+)
 
 
 def _pil_to_bgr(uploaded_file) -> np.ndarray:
@@ -79,10 +88,101 @@ def _face_login_screen() -> None:
             "username": account["username"],
         }
         st.rerun()
+        return
 
     _start_session(
         record_successful_login(account["id"], "face", "biometric")["user"]
     )
+
+
+def _fingerprint_login_screen() -> None:
+    """Fingerprint / Windows Hello login for admin and teacher accounts."""
+    st.caption(
+        "Sign in with the fingerprint reader (Windows Hello). This works only "
+        "for admin/teacher accounts that enabled fingerprint login on the "
+        "Security page. Your password always works as a fallback."
+    )
+    st.caption(
+        "Fingerprint login needs **http://localhost:8501**. Browsers block "
+        "WebAuthn fingerprints on `127.0.0.1`."
+    )
+    error = st.session_state.pop("fingerprint_login_error", "")
+    if error:
+        st.error(error)
+
+    username = st.text_input("Username", key="fingerprint_username")
+
+    if not username.strip():
+        st.info("Enter your username, then touch the fingerprint sensor.")
+        return
+
+    account = get_user_by_username(username)
+    if account is None:
+        st.error("Unknown username.")
+        return
+    if account["role"] not in ("admin", "teacher"):
+        st.error("Fingerprint login is only available for admin and teacher accounts.")
+        return
+    if not account["fingerprint_enabled"]:
+        st.warning(
+            "Fingerprint login is not enabled for this account. Sign in with a "
+            "password and enable it on the Security page."
+        )
+        return
+
+    pending = st.session_state.get("fingerprint_pending")
+    if (
+        not pending
+        or pending.get("username") != account["username"]
+        or pending.get("user_id") != account["id"]
+    ):
+        begun = begin_authentication(account)
+        if begun is None:
+            st.warning("No fingerprint is enrolled for this account yet.")
+            return
+        options_json, challenge = begun
+        pending = {
+            "username": account["username"],
+            "user_id": account["id"],
+            "nonce": secrets.token_hex(16),
+            "challenge": challenge,
+            "options": options_json,
+        }
+        st.session_state["fingerprint_pending"] = pending
+
+    payload = fingerprint_widget(
+        "authenticate",
+        pending["options"],
+        pending["nonce"],
+        key="fingerprint_login_widget",
+    )
+
+    if isinstance(payload, dict) and payload.get("nonce") == pending["nonce"]:
+        st.session_state.pop("fingerprint_pending", None)
+        try:
+            row = finish_authentication(payload, pending["challenge"])
+        except FingerprintError as exc:
+            st.session_state["fingerprint_login_error"] = str(exc)
+            st.rerun()
+            return
+        if row["user_id"] != account["id"]:
+            st.session_state["fingerprint_login_error"] = (
+                "That fingerprint belongs to a different account."
+            )
+            st.rerun()
+            return
+
+        if account["totp_enabled"]:
+            st.session_state["pending_2fa"] = {
+                "user_id": account["id"],
+                "username": account["username"],
+            }
+            st.rerun()
+            return
+
+        _start_session(
+            record_successful_login(account["id"], "fingerprint", "webauthn")["user"]
+        )
 
 
 def _start_session(user: dict, suspicious: bool = False) -> None:
@@ -123,7 +223,8 @@ def _totp_screen() -> None:
 def _password_screen() -> None:
     st.title("Classroom Attendance - Login")
     st.caption(
-        "Open **http://127.0.0.1:8501** (not `localhost`). "
+        "Open **http://localhost:8501** for fingerprint login. "
+        "Password and face login also work on `127.0.0.1`. "
         "First run account: **admin / admin123**. "
         "If the page looks stale, press **Ctrl+F5**."
     )
@@ -131,7 +232,9 @@ def _password_screen() -> None:
     if notice:
         st.warning(notice)
 
-    password_tab, face_tab = st.tabs(["Password login", "Face login"])
+    password_tab, face_tab, fingerprint_tab = st.tabs(
+        ["Password login", "Face login", "Fingerprint login"]
+    )
 
     with password_tab:
         with st.form("login_form"):
@@ -175,6 +278,9 @@ def _password_screen() -> None:
 
     with face_tab:
         _face_login_screen()
+
+    with fingerprint_tab:
+        _fingerprint_login_screen()
 
 
 def require_login(roles: list[str] | None = None):

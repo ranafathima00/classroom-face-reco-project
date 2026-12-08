@@ -144,6 +144,7 @@ def init_db() -> None:
                 totp_secret   TEXT,
                 totp_enabled  INTEGER NOT NULL DEFAULT 0,
                 face_login_enabled INTEGER NOT NULL DEFAULT 0,
+                fingerprint_enabled INTEGER NOT NULL DEFAULT 0,
                 last_login_at TEXT,
                 last_login_ip TEXT,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -156,6 +157,18 @@ def init_db() -> None:
                 user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 file_path   TEXT NOT NULL UNIQUE,
                 captured_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+
+            -- Fingerprint / Windows Hello credentials for admin/teacher login.
+            CREATE TABLE IF NOT EXISTS staff_webauthn_credentials (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                credential_id TEXT NOT NULL UNIQUE,
+                public_key    BLOB NOT NULL,
+                sign_count    INTEGER NOT NULL DEFAULT 0,
+                label         TEXT,
+                created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                last_used_at  TEXT
             );
 
             -- Instant notifications shown on the teacher dashboard
@@ -280,6 +293,7 @@ def init_db() -> None:
             "locked_until": "TEXT",
             "student_id": "INTEGER",
             "face_login_enabled": "INTEGER NOT NULL DEFAULT 0",
+            "fingerprint_enabled": "INTEGER NOT NULL DEFAULT 0",
         }
         for column, definition in user_new_columns.items():
             if column not in user_columns:
@@ -304,6 +318,7 @@ def init_db() -> None:
                     totp_secret   TEXT,
                     totp_enabled  INTEGER NOT NULL DEFAULT 0,
                     face_login_enabled INTEGER NOT NULL DEFAULT 0,
+                    fingerprint_enabled INTEGER NOT NULL DEFAULT 0,
                     last_login_at TEXT,
                     last_login_ip TEXT,
                     failed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -311,13 +326,15 @@ def init_db() -> None:
                 );
                 INSERT INTO users_new (
                     id, username, password_hash, role, student_id, created_at,
-                    totp_secret, totp_enabled, face_login_enabled, last_login_at,
-                    last_login_ip, failed_attempts, locked_until
+                    totp_secret, totp_enabled, face_login_enabled,
+                    fingerprint_enabled, last_login_at, last_login_ip,
+                    failed_attempts, locked_until
                 )
                 SELECT
                     id, username, password_hash, role, student_id, created_at,
-                    totp_secret, totp_enabled, face_login_enabled, last_login_at,
-                    last_login_ip, failed_attempts, locked_until
+                    totp_secret, totp_enabled, face_login_enabled,
+                    fingerprint_enabled, last_login_at, last_login_ip,
+                    failed_attempts, locked_until
                 FROM users;
                 DROP TABLE users;
                 ALTER TABLE users_new RENAME TO users;
@@ -1432,6 +1449,9 @@ def authenticate(username: str, password: str):
         "face_login_enabled": (
             row["face_login_enabled"] if "face_login_enabled" in row.keys() else 0
         ),
+        "fingerprint_enabled": (
+            row["fingerprint_enabled"] if "fingerprint_enabled" in row.keys() else 0
+        ),
     }
 
 
@@ -1512,9 +1532,9 @@ def list_users():
         return conn.execute(
             """
             SELECT u.id, u.username, u.role, u.student_id, u.created_at,
-                   u.totp_enabled, u.face_login_enabled, u.last_login_at,
-                   u.last_login_ip, s.name AS student_name, s.roll_number,
-                   s.student_code
+                   u.totp_enabled, u.face_login_enabled, u.fingerprint_enabled,
+                   u.last_login_at, u.last_login_ip, s.name AS student_name,
+                   s.roll_number, s.student_code
             FROM users u
             LEFT JOIN students s ON s.id = u.student_id
             ORDER BY u.username
@@ -1614,6 +1634,101 @@ def list_face_login_users():
 
 
 # ---------------------------------------------------------------------------
+# Fingerprint / Windows Hello login (admin / teacher biometrics)
+# ---------------------------------------------------------------------------
+def get_user_by_username(username: str):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM users WHERE username = ?", ((username or "").strip(),)
+        ).fetchone()
+
+
+def add_webauthn_credential(
+    user_id: int,
+    credential_id: str,
+    public_key: bytes,
+    sign_count: int = 0,
+    label: str = "Fingerprint",
+) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO staff_webauthn_credentials
+                (user_id, credential_id, public_key, sign_count, label)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (user_id, credential_id, public_key, int(sign_count), label),
+        )
+        return cursor.lastrowid
+
+
+def list_webauthn_credentials(user_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM staff_webauthn_credentials WHERE user_id = ? ORDER BY id",
+            (user_id,),
+        ).fetchall()
+
+
+def get_webauthn_credential(credential_id: str):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM staff_webauthn_credentials WHERE credential_id = ?",
+            (credential_id,),
+        ).fetchone()
+
+
+def count_webauthn_credentials(user_id: int) -> int:
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS c FROM staff_webauthn_credentials WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()["c"]
+
+
+def update_webauthn_use(credential_id: str, sign_count: int) -> None:
+    _, now = _now_pair()
+    with db_connection() as conn:
+        conn.execute(
+            """
+            UPDATE staff_webauthn_credentials
+            SET sign_count = ?, last_used_at = ?
+            WHERE credential_id = ?
+            """,
+            (int(sign_count), now, credential_id),
+        )
+
+
+def delete_webauthn_credentials(user_id: int) -> int:
+    with db_connection() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS c FROM staff_webauthn_credentials WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()["c"]
+        conn.execute(
+            "DELETE FROM staff_webauthn_credentials WHERE user_id = ?", (user_id,)
+        )
+        conn.execute(
+            "UPDATE users SET fingerprint_enabled = 0 WHERE id = ?", (user_id,)
+        )
+    return int(count)
+
+
+def set_fingerprint_login(user_id: int, enabled: bool, username: str = "") -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET fingerprint_enabled = ? WHERE id = ?",
+            (1 if enabled else 0, user_id),
+        )
+        _write_audit(
+            conn,
+            username,
+            "FINGERPRINT_LOGIN_ENABLED" if enabled else "FINGERPRINT_LOGIN_DISABLED",
+            f"user id {user_id}",
+        )
+
+
+# ---------------------------------------------------------------------------
 # Audit log and login protection (2FA, lockout, suspicious logins)
 # ---------------------------------------------------------------------------
 def _write_audit(conn, username, action: str, detail: str = "") -> None:
@@ -1645,6 +1760,9 @@ def _public_user(row) -> dict:
         "student_id": row["student_id"] if "student_id" in row.keys() else None,
         "face_login_enabled": (
             row["face_login_enabled"] if "face_login_enabled" in row.keys() else 0
+        ),
+        "fingerprint_enabled": (
+            row["fingerprint_enabled"] if "fingerprint_enabled" in row.keys() else 0
         ),
     }
 
@@ -1823,7 +1941,8 @@ def get_user_security(user_id: int):
         return conn.execute(
             """
             SELECT id, username, role, totp_enabled, face_login_enabled,
-                   last_login_at, last_login_ip, failed_attempts, locked_until
+                   fingerprint_enabled, last_login_at, last_login_ip,
+                   failed_attempts, locked_until
             FROM users WHERE id = ?
             """,
             (user_id,),

@@ -92,10 +92,12 @@ streamlit run app_streamlit.py --server.address 127.0.0.1 --server.port 8501
 Streamlit opens the browser automatically. If not, open:
 
 ```text
-http://127.0.0.1:8501
+http://localhost:8501
 ```
 
-Use `127.0.0.1` instead of `localhost` to avoid IPv6/DNS problems on Windows.
+Use `localhost` if you want to sign in with a **fingerprint** (Windows Hello),
+because browsers only allow WebAuthn fingerprint login on `localhost`.
+Password and face login work on both `localhost` and `127.0.0.1`.
 
 Two camera sources are available in the page:
 
@@ -110,7 +112,7 @@ Both modes save into the **same** `data/faces/` folder and the **same** SQLite d
 
 ---
 
-## 2c. Double-click EXE launcher
+## 2c. Double-click app (EXE launcher)
 
 For the easiest start, double-click:
 
@@ -121,13 +123,33 @@ ClassroomAttendanceLauncher.exe
 It will:
 
 1. start the Streamlit server on `127.0.0.1:8501` if it is not already running,
-2. open `http://127.0.0.1:8501` in your default browser,
-3. show a small window with **Open browser again** and **Stop server & exit**.
+2. open `http://localhost:8501` in your default browser (so fingerprint login works),
+3. show a small window with **Open app again**, **Desktop shortcut** and **Stop & exit**.
+
+Click **Desktop shortcut** once to put a **Classroom Attendance** icon on your
+desktop. After that you can start the whole system from that icon.
 
 If you change `launcher.py`, rebuild the EXE by double-clicking `BUILD_LAUNCHER.bat`.
 
 The EXE is ignored by Git because it is a build file. The source `launcher.py`
 is committed instead.
+
+### Fingerprint (Windows Hello) login
+
+Admin and teacher accounts can sign in with the laptop fingerprint reader:
+
+1. Open the app at `http://localhost:8501` and log in once with your password.
+2. Go to **Security -> Fingerprint login (Windows Hello)**.
+3. Click **Enroll fingerprint** and touch the fingerprint sensor (or enter the
+   Windows PIN) when Windows Hello appears.
+4. Log out, open the **Fingerprint login** tab, type your username, then click
+   **Sign in with fingerprint** and touch the sensor.
+
+Fingerprint login is real WebAuthn verification: the public key is stored in the
+database and every sign-in is checked and its counter updated. If TOTP two-factor
+is enabled for the account, the authenticator code is still required. Password
+login always remains available as a fallback. Remove fingerprints at any time
+from the same Security section.
 
 ---
 
@@ -217,7 +239,7 @@ Files:
 
 1. Start the app with `ClassroomAttendanceLauncher.exe`.
 2. In the Streamlit sidebar, open **Phase2 Recognition** (direct link:
-   `http://127.0.0.1:8501/Phase2_Recognition`).
+   `http://localhost:8501/Phase2_Recognition`).
 3. Click **Build / refresh recognition model**.
 4. Use either camera source and click **Recognize this photo**.
 5. Known students get a **green** box with name/roll number. Strangers get a
@@ -468,7 +490,7 @@ optional; password login always works as a fallback.
 | Students skipped while training | Their photo files were deleted. Re-register those students. |
 | Wrong name shown for a face | Rebuild the model, lower `LBPH_CONFIDENCE_MAX`, raise `LBPH_MARGIN`, and register 10 photos per student (front, slight left, slight right, glasses on/off). Run `check_model.py` to see confusion. |
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
-| Login says wrong username/password | Open `http://127.0.0.1:8501` (not `localhost`), use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
+| Login says wrong username/password | Open `http://localhost:8501`, use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
 | Login page keeps coming back | You are probably on an old tab/server. Close the tab, stop extra Python windows, then run `RUN_BROWSER.bat` again. |
 
 ---

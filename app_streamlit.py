@@ -4,7 +4,10 @@ Run:
     streamlit run app_streamlit.py
 
 Then open:
-    http://127.0.0.1:8501
+    http://localhost:8501
+
+Fingerprint (Windows Hello) login only works on localhost. Password and face
+login also work on 127.0.0.1.
 
 Two camera sources are supported:
 1. Browser camera - uses st.camera_input and browser permission.
@@ -164,7 +167,7 @@ if st.session_state.last_success:
 
 st.title("Student Registration")
 st.caption(
-    "Browser version - running locally at http://127.0.0.1:8501. "
+    "Browser version - running locally at http://localhost:8501. "
     "Face images stay on this laptop and are ignored by Git."
 )
 

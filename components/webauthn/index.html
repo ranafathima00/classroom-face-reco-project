@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: transparent;
+    }
+    .wrap { display: flex; flex-direction: column; gap: 8px; }
+    button {
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 15px;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid #ff4b4b;
+      background: #ff4b4b;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .hint { font-size: 12.5px; opacity: 0.75; line-height: 1.35; }
+    .ok { color: #16a34a; font-weight: 600; }
+    .err { color: #dc2626; font-weight: 600; }
+    .print {
+      font-size: 42px;
+      line-height: 1;
+      text-align: center;
+      letter-spacing: 2px;
+      opacity: 0.5;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="print" id="print">&#9751;</div>
+    <button id="btn" disabled>Preparing fingerprint sensor...</button>
+    <div class="hint" id="hint">Waiting for the app...</div>
+  </div>
+
+  <script>
+    const btn = document.getElementById("btn");
+    const hint = document.getElementById("hint");
+    const print = document.getElementById("print");
+
+    let args = {};
+
+    function post(type, payload) {
+      window.parent.postMessage(
+        Object.assign({ isStreamlitMessage: true, type: type }, payload || {}),
+        "*"
+      );
+    }
+    function setValue(value) {
+      post("streamlit:setComponentValue", { value: value, dataType: "json" });
+    }
+    function setHeight(height) {
+      post("streamlit:setFrameHeight", { height: height });
+    }
+    function refreshHeight() {
+      document.body.style.height = "auto";
+      setHeight(document.body.scrollHeight + 2);
+    }
+
+    function b64urlToBuf(value) {
+      let s = String(value).replace(/-/g, "+").replace(/_/g, "/");
+      const pad = s.length % 4;
+      if (pad) s += "=".repeat(4 - pad);
+      const binary = atob(s);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function bufToB64url(buf) {
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    function preparePublicKey(optionsJson) {
+      const pk = JSON.parse(optionsJson);
+      const host = window.location.hostname;
+      if (host === "localhost") {
+        if (pk.rp) pk.rp.id = host;
+        if (pk.rpId) pk.rpId = host;
+      }
+      if (pk.challenge) pk.challenge = b64urlToBuf(pk.challenge);
+      if (pk.user && pk.user.id) pk.user.id = b64urlToBuf(pk.user.id);
+      if (Array.isArray(pk.allowCredentials)) {
+        pk.allowCredentials = pk.allowCredentials.map(function (c) {
+          return Object.assign({}, c, { id: b64urlToBuf(c.id) });
+        });
+      }
+      if (Array.isArray(pk.excludeCredentials)) {
+        pk.excludeCredentials = pk.excludeCredentials.map(function (c) {
+          return Object.assign({}, c, { id: b64urlToBuf(c.id) });
+        });
+      }
+      return pk;
+    }
+
+    function configure() {
+      const mode = args.mode || "register";
+      const isRegister = mode === "register";
+      const host = window.location.hostname;
+      const hostOk = host === "localhost" || /\.localhost$/.test(host);
+      print.textContent = isRegister ? "\u261D\uFE0F" : "\uD83D\uDC46";
+      btn.textContent = isRegister ? "Enroll fingerprint" : "Sign in with fingerprint";
+      hint.className = "hint";
+      if (!hostOk) {
+        btn.disabled = true;
+        hint.className = "hint err";
+        hint.textContent =
+          "Fingerprint login needs the address http://localhost:8501 . " +
+          "Browsers block WebAuthn on 127.0.0.1.";
+        refreshHeight();
+        return;
+      }
+      btn.disabled = false;
+      hint.textContent = isRegister
+        ? "Click, then touch the fingerprint sensor when Windows Hello appears. A PIN works if no fingerprint is set."
+        : "Click, then touch the fingerprint sensor to sign in.";
+      refreshHeight();
+    }
+
+    btn.addEventListener("click", async function () {
+      btn.disabled = true;
+      hint.className = "hint";
+      hint.textContent = "Waiting for Windows Hello...";
+      refreshHeight();
+
+      const mode = args.mode || "register";
+      try {
+        if (!window.PublicKeyCredential) {
+          throw new Error("This browser does not support WebAuthn.");
+        }
+        const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        if (!available) {
+          throw new Error(
+            "No fingerprint / Windows Hello authenticator is available. " +
+            "Set up Windows Hello fingerprint in Windows Settings first."
+          );
+        }
+        const publicKey = preparePublicKey(args.options);
+        let credential;
+        if (mode === "register") {
+          credential = await navigator.credentials.create({ publicKey: publicKey });
+        } else {
+          credential = await navigator.credentials.get({ publicKey: publicKey });
+        }
+        if (!credential) throw new Error("No credential returned by the device.");
+
+        const response = { clientDataJSON: bufToB64url(credential.response.clientDataJSON) };
+        if (mode === "register") {
+          response.attestationObject = bufToB64url(credential.response.attestationObject);
+          response.transports = credential.response.getTransports
+            ? credential.response.getTransports()
+            : [];
+        } else {
+          response.authenticatorData = bufToB64url(credential.response.authenticatorData);
+          response.signature = bufToB64url(credential.response.signature);
+          response.userHandle = credential.response.userHandle
+            ? bufToB64url(credential.response.userHandle)
+            : null;
+        }
+
+        setValue({
+          ok: true,
+          mode: mode,
+          nonce: args.nonce,
+          rp_host: window.location.hostname,
+          origin: window.location.origin,
+          credential: {
+            id: credential.id,
+            rawId: bufToB64url(credential.rawId),
+            type: credential.type,
+            response: response
+          }
+        });
+        hint.className = "hint ok";
+        hint.textContent = mode === "register" ? "Fingerprint enrolled." : "Fingerprint matched.";
+      } catch (err) {
+        const name = err && err.name ? err.name + ": " : "";
+        const message = err && err.message ? err.message : String(err);
+        setValue({
+          ok: false,
+          mode: mode,
+          nonce: args.nonce,
+          rp_host: window.location.hostname,
+          origin: window.location.origin,
+          error: name + message
+        });
+        hint.className = "hint err";
+        hint.textContent = "Failed. " + message;
+        btn.disabled = false;
+      }
+      refreshHeight();
+    });
+
+    window.addEventListener("message", function (event) {
+      const data = event.data;
+      if (!data || data.type !== "streamlit:render") return;
+      args = data.args || {};
+      configure();
+    });
+
+    window.addEventListener("resize", refreshHeight);
+    post("streamlit:componentReady", { apiVersion: 1 });
+    refreshHeight();
+  </script>
+</body>
+</html>

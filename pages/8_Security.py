@@ -1,12 +1,14 @@
 """Security page (Phase 7).
 
 - Enable or disable TOTP two-factor authentication for your own account.
+- Enroll face and fingerprint / Windows Hello login for this account.
 - See login attempts and suspicious-login alerts.
 - Check encrypted biometric storage and migrate old photos.
 - Admins can review the audit trail.
 """
 
 import io
+import secrets
 
 import cv2
 import numpy as np
@@ -20,14 +22,18 @@ from biometrics import encrypt_existing_faces, encryption_status
 from config import STAFF_MIN_FACES, TOTP_ISSUER
 from database import (
     count_staff_faces,
+    count_webauthn_credentials,
     delete_staff_faces,
+    delete_webauthn_credentials,
     disable_totp,
     enable_totp,
     get_user_security,
     list_audit_log,
     list_login_attempts,
     list_staff_faces,
+    list_webauthn_credentials,
     set_face_login,
+    set_fingerprint_login,
     verify_totp,
     write_audit,
 )
@@ -37,6 +43,11 @@ from staff_auth import (
     save_staff_face,
     staff_model_status,
     train_staff_model,
+)
+from webauthn_auth import (
+    begin_registration,
+    finish_registration,
+    widget as fingerprint_widget,
 )
 
 
@@ -188,6 +199,113 @@ with st.expander("Enrolled photos and removal"):
         removed = delete_staff_face_files(paths)
         st.success(
             f"Removed {removed} photo(s) and disabled face login for your account."
+        )
+        st.rerun()
+
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Fingerprint / Windows Hello login (biometric)
+# ---------------------------------------------------------------------------
+st.subheader("Fingerprint login (Windows Hello)")
+st.write(
+    "Enroll this laptop's fingerprint reader so you can sign in as an "
+    "admin/teacher without typing a password. Windows Hello asks for your "
+    "fingerprint (or PIN if no fingerprint is set). Your password always works "
+    "as a fallback."
+)
+st.caption(
+    "Open this page at **http://localhost:8501** to enroll. Browsers block "
+    "WebAuthn fingerprints on `127.0.0.1`."
+)
+
+notice = st.session_state.pop("fingerprint_notice", None)
+if notice:
+    kind, message = notice
+    if kind == "error":
+        st.error(message)
+    else:
+        st.success(message)
+
+fingerprint_count = count_webauthn_credentials(user["id"])
+g1, g2 = st.columns(2)
+g1.metric("Enrolled fingerprints", fingerprint_count)
+g2.metric("Fingerprint login", "ON" if security["fingerprint_enabled"] else "OFF")
+
+pending_enroll = st.session_state.get("fingerprint_enroll_pending")
+if not pending_enroll:
+    if st.button("Enroll fingerprint", type="primary"):
+        options_json, challenge = begin_registration(user)
+        st.session_state["fingerprint_enroll_pending"] = {
+            "nonce": secrets.token_hex(16),
+            "challenge": challenge,
+            "options": options_json,
+        }
+        st.rerun()
+else:
+    payload = fingerprint_widget(
+        "register",
+        pending_enroll["options"],
+        pending_enroll["nonce"],
+        key="fingerprint_enroll_widget",
+    )
+    if isinstance(payload, dict) and payload.get("nonce") == pending_enroll["nonce"]:
+        st.session_state.pop("fingerprint_enroll_pending", None)
+        try:
+            finish_registration(user, payload, pending_enroll["challenge"])
+            set_fingerprint_login(user["id"], True, username=user["username"])
+            st.session_state["fingerprint_notice"] = (
+                "success",
+                "Fingerprint enrolled and fingerprint login enabled.",
+            )
+        except Exception as exc:
+            st.session_state["fingerprint_notice"] = ("error", str(exc))
+        st.rerun()
+    if st.button("Cancel enrollment"):
+        st.session_state.pop("fingerprint_enroll_pending", None)
+        st.rerun()
+
+if security["fingerprint_enabled"]:
+    st.success("Fingerprint login is ON for your account.")
+    if st.button("Disable fingerprint login"):
+        set_fingerprint_login(user["id"], False, username=user["username"])
+        st.session_state["fingerprint_notice"] = (
+            "success",
+            "Fingerprint login disabled. Password login still works.",
+        )
+        st.rerun()
+else:
+    st.info("Fingerprint login is OFF for your account.")
+    if fingerprint_count:
+        if st.button("Enable fingerprint login"):
+            set_fingerprint_login(user["id"], True, username=user["username"])
+            st.session_state["fingerprint_notice"] = (
+                "success",
+                "Fingerprint login enabled.",
+            )
+            st.rerun()
+    else:
+        st.caption("Enroll a fingerprint above to turn this on.")
+
+with st.expander("Enrolled fingerprints and removal"):
+    credential_rows = [dict(r) for r in list_webauthn_credentials(user["id"])]
+    if credential_rows:
+        display = [
+            {
+                "label": r["label"],
+                "created_at": r["created_at"],
+                "last_used_at": r["last_used_at"] or "-",
+            }
+            for r in credential_rows
+        ]
+        st.dataframe(display, hide_index=True, width="stretch")
+    else:
+        st.caption("No fingerprints enrolled yet.")
+    if credential_rows and st.button("Remove all fingerprints"):
+        removed = delete_webauthn_credentials(user["id"])
+        st.session_state["fingerprint_notice"] = (
+            "success",
+            f"Removed {removed} fingerprint(s) and disabled fingerprint login.",
         )
         st.rerun()
 

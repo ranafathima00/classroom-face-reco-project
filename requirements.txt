@@ -12,6 +12,10 @@ pyotp>=2.9,<3
 qrcode>=7.4,<9
 pytest>=8,<10
 
+# Fingerprint / Windows Hello login (WebAuthn platform authenticator)
+webauthn>=2,<4
+cbor2>=5,<6
+
 # MySQL backend (optional; SQLite is the tested default)
 PyMySQL>=1.1,<2
 
