@@ -60,10 +60,14 @@ def hero(
     st.html(
         f"""
         <section class="cf-hero">
-            {eyebrow_html}
-            <h1>{escape(title)}{highlight_html}</h1>
-            {subtitle_html}
-            <div class="cf-chips">{chip_html}</div>
+            <span class="cf-orb cf-orb-a"></span>
+            <span class="cf-orb cf-orb-b"></span>
+            <div class="cf-hero-body">
+                {eyebrow_html}
+                <h1>{escape(title)}{highlight_html}</h1>
+                {subtitle_html}
+                <div class="cf-chips">{chip_html}</div>
+            </div>
         </section>
         """
     )

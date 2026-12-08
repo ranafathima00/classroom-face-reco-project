@@ -194,8 +194,10 @@ from the same Security section.
 The landing and login screens have a custom look that is kept separate from the
 Python logic:
 
-- `assets/theme.css` - all colours, gradients, cards and responsive rules. Edit
-  this file to restyle the front page; no Python changes needed.
+- `assets/theme.css` - all colours, gradients, cards, animations and responsive
+  rules. Edit this file to restyle the front page; no Python changes needed.
+- `.streamlit/config.toml` - the app-wide palette (indigo primary, soft canvas,
+  dark ink) so every page matches the front page.
 - `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
   `section()`, `stat_cards()`, `feature_cards()` and `footer()`. Every value is
   HTML-escaped before rendering.

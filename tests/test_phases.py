@@ -571,9 +571,15 @@ def test_front_page_theme_assets():
 
     css = ui_theme._css()
     assert ".cf-hero" in css
+    assert ".cf-orb" in css
     assert ".cf-stat" in css
     assert ".cf-card" in css
     assert "@media" in css
+    assert "prefers-reduced-motion" in css
+
+    config = css_path.parent.parent / ".streamlit" / "config.toml"
+    assert config.exists(), ".streamlit/config.toml sets the app palette"
+    assert "#6366f1" in config.read_text(encoding="utf-8")
 
 
 def test_ui_theme_escapes_values():
