@@ -14,6 +14,7 @@ Two camera sources are supported:
 
 import hashlib
 import sqlite3
+import time
 
 import cv2
 import numpy as np
@@ -295,10 +296,16 @@ with capture_col:
         horizontal=True,
     )
 
+    auto_capture = st.checkbox(
+        "Auto-capture when face is detected",
+        value=True,
+        help="When enabled, a detected face is saved automatically (no extra click).",
+    )
+
     if mode == "Browser camera (recommended)":
         st.info(
-            "Your browser will ask for camera permission. Take a photo, check the "
-            "detected face, then click **Add this photo**. Use Retake for a new pose."
+            "Your browser will ask for camera permission. Take a photo; when a face "
+            "is detected it is auto-saved. Use Retake for a new pose."
         )
 
         uploaded = st.camera_input("Take a face photo")
@@ -318,15 +325,21 @@ with capture_col:
                 st.warning("More than one face detected. Only one student at a time.")
 
             digest = hashlib.sha256(uploaded.getvalue()).hexdigest()
+            is_new_photo = digest != st.session_state.last_browser_hash
 
-            if st.button("Add this photo", disabled=(count != 1)):
-                if digest == st.session_state.last_browser_hash:
-                    st.warning(
-                        "This is the same photo. Click **Retake** and take a new one."
-                    )
-                elif add_crop(crop, roll):
+            if auto_capture and count == 1 and is_new_photo:
+                if add_crop(crop, roll):
                     st.session_state.last_browser_hash = digest
                     st.rerun()
+            else:
+                if st.button("Add this photo", disabled=(count != 1)):
+                    if not is_new_photo:
+                        st.warning(
+                            "This is the same photo. Click **Retake** and take a new one."
+                        )
+                    elif add_crop(crop, roll):
+                        st.session_state.last_browser_hash = digest
+                        st.rerun()
 
     else:
         st.info(
@@ -377,6 +390,46 @@ with capture_col:
                     st.session_state.opencv_crop = None
                     st.session_state.opencv_frame = None
                     st.rerun()
+
+        target = int(st.session_state.target_input)
+        if not roll.strip():
+            st.caption("Enter a roll number on the left to enable auto-capture.")
+        elif st.button(f"Auto-capture photos from OpenCV camera (target {target})"):
+            camera = FaceCapture()
+            status = st.empty()
+            progress = st.progress(0.0)
+            saved_now = 0
+            deadline = time.time() + 45
+            try:
+                camera.start()
+                while len(st.session_state.captured_paths) < target and time.time() < deadline:
+                    frame = camera.read_frame()
+                    if frame is None:
+                        time.sleep(0.2)
+                        continue
+                    crop, count, bbox = camera.detect_one_face(frame)
+                    if count == 1 and crop is not None:
+                        if add_crop(crop, roll):
+                            saved_now += 1
+                    captured_now = len(st.session_state.captured_paths)
+                    status.info(
+                        f"Auto-capture: {captured_now}/{target} photos saved "
+                        f"(face detected: {'yes' if count == 1 else 'no'})"
+                    )
+                    progress.progress(min(captured_now / target, 1.0))
+                    if captured_now >= target:
+                        break
+                    time.sleep(0.4)
+            except Exception as exc:
+                st.error(f"Camera error: {exc}")
+            finally:
+                camera.stop()
+            if saved_now:
+                st.rerun()
+            elif len(st.session_state.captured_paths) < target:
+                st.warning(
+                    "No new photos captured. Keep one face in frame and try again."
+                )
 
 st.divider()
 st.caption(
