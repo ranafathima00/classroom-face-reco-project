@@ -207,6 +207,7 @@ from the same Security section.
 | `offline_attendance_queue` | attendance marks saved offline, synced later |
 | `db_change_log` | raw INSERT/UPDATE/DELETE evidence written by SQLite triggers |
 | `app_settings` | small key/value store (retention timestamps, ledger anchor, alert throttling) |
+| `co2_readings` | classroom CO2/temperature/humidity readings from manual entry, CSV or IoT (lecture notes are stored on `class_sessions`) |
 
 Important design choices:
 
@@ -449,7 +450,7 @@ These phases are implemented and tested on the SQLite backend.
 
 The tests use a temporary database and cover lockout, 2FA, audit logging,
 consent/withdrawal, parent notifications (late, absent, left early), daily
-summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
+summary counts and occupancy. Streamlit `AppTest` smoke-tests all 14 pages.
 
 ### Phase 12 - Documentation and evaluation
 
@@ -520,8 +521,9 @@ optional; password login always works as a fallback.
 
 ## 5g. Advanced security, privacy and AI features
 
-These features are built on top of the existing pages, so the demo flow and all
-13 pages stay the same. Each row below says where to see it.
+Most of these features are built on top of the existing pages so the demo flow
+stays the same. CO2 monitoring adds one new page. Each row below says where to
+see it.
 
 ### Emergency classroom alert
 
@@ -614,6 +616,36 @@ These features are built on top of the existing pages, so the demo flow and all
 - **Security** can show the raw change log next to the hash-chain ledger.
 - When `detect_tampering()` finds a problem it raises an admin notification
   (throttled to once per 10 minutes) and writes a `TAMPER_DETECTED` audit entry.
+
+### Multi-camera support
+
+- Set `CAMERA_INDICES=0,1` (or `0,1,2`) to register several USB/IP cameras. The
+  default is `0`, the built-in laptop camera.
+- **Phase 3** and **Phase 4** now have a **Camera** selector, a **Probe cameras**
+  button (shows which indexes produce a frame) and a **Scan all cameras** sweep
+  that recognizes one frame per camera to cover a larger classroom.
+- Every sweep frame is logged like a normal recognition, so AI monitoring and
+  unknown-face alerts keep working.
+
+### Automatic lecture summary (educational AI)
+
+- **Phase 7 → Automatic lecture summary (AI)** writes a short lesson report from
+  the session's attendance, punctuality, exit/return events, CO2 average/peak and
+  your own notes.
+- It adds **recommendations** (for example: low attendance follow-up, more
+  ventilation, reiterate the start time) and can be downloaded as Markdown.
+- It is generated **locally and deterministically** (`lecture_summary.py`), so it
+  works offline and gives the same explanation for the same data.
+
+### CO2 monitoring (IoT)
+
+- New page **Classroom Environment (CO2)** (`pages/12_Classroom_Environment.py`).
+- Three ways to feed readings: **manual entry**, **CSV import**, or an **HTTP IoT
+  endpoint** set with `CO2_IOT_URL` (JSON like `{"ppm": 850}`). A built-in
+  **simulator** demonstrates it without hardware.
+- Thresholds are `CO2_WARN_PPM` (1000) and `CO2_DANGER_PPM` (1500). Poor air
+  raises a `CO2_ALERT` notification for admins/teachers, and the lecture summary
+  includes the lesson's average and peak.
 
 ---
 
@@ -712,6 +744,9 @@ These features are built on top of the existing pages, so the demo flow and all
 | Privacy-preserving processing | Privacy page + `biometrics.py` |
 | Fairness monitoring | Analytics fairness report |
 | Tampering / DB change alerts | `db_change_log` triggers + Security page |
+| Multi-camera support | `CAMERA_INDICES` + Phase 3 / Phase 4 camera selector and sweep |
+| Automatic lecture summary | `lecture_summary.py` + Phase 7 report |
+| CO2 monitoring (IoT) | `pages/12_Classroom_Environment.py` + `co2_readings` |
 | Backup and recovery | `backup.py` |
 | Automated tests | `tests/` (`pytest`) |
 | Architecture diagrams | `docs/ARCHITECTURE.md` |
@@ -753,4 +788,9 @@ These features are built on top of the existing pages, so the demo flow and all
   explainability table fill in.
 - On Phase 4: save an offline mark and click **Sync now**; confirm it is applied.
 - On Privacy: run the automatic retention check and view the privacy summary.
-- Create a backup, then run `pytest -q` and confirm all 21 tests pass.
+- Set `CAMERA_INDICES=0,1` (if you have two cameras) and confirm the camera
+  selector and **Scan all cameras** work.
+- On Phase 7: add teacher notes and download the automatic lecture summary.
+- On Classroom Environment (CO2): add a reading (or simulate), check the status
+  colour and chart, and confirm a high reading raises a `CO2_ALERT`.
+- Create a backup, then run `pytest -q` and confirm all 24 tests pass.

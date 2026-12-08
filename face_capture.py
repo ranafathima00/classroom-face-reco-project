@@ -11,13 +11,56 @@ from pathlib import Path
 import cv2
 
 from biometrics import encrypt_file
-from config import CAMERA_INDEX, ENCRYPT_BIOMETRICS, FACE_DIR, normalise_roll_number
+from config import (
+    CAMERA_INDEX,
+    CAMERA_INDICES,
+    CAMERA_PROBE_MAX_INDEX,
+    ENCRYPT_BIOMETRICS,
+    FACE_DIR,
+    normalise_roll_number,
+)
+
+
+def configured_camera_indices() -> list[int]:
+    """Camera indexes the app should offer (from CAMERA_INDICES)."""
+    values = [int(i) for i in CAMERA_INDICES] or [int(CAMERA_INDEX)]
+    return sorted(dict.fromkeys(values))
+
+
+def probe_cameras(indices: list[int] | None = None) -> list[dict]:
+    """Open each camera index briefly and report whether it produced a frame.
+
+    Used by the UI so a teacher can plug in a second USB camera and see it.
+    This never raises: an unavailable index is simply reported as such.
+    """
+    if indices is None:
+        values = list(range(0, int(CAMERA_PROBE_MAX_INDEX) + 1))
+    else:
+        values = [int(i) for i in indices]
+    results = []
+    for index in values:
+        entry = {"index": index, "available": False, "resolution": ""}
+        cap = None
+        try:
+            cap = cv2.VideoCapture(index, cv2.CAP_DSHOW)
+            if cap.isOpened():
+                ok, frame = cap.read()
+                if ok and frame is not None:
+                    entry["available"] = True
+                    entry["resolution"] = f"{frame.shape[1]}x{frame.shape[0]}"
+        except Exception:
+            pass
+        finally:
+            if cap is not None:
+                cap.release()
+        results.append(entry)
+    return results
 
 
 class FaceCapture:
     """Open/close the webcam, detect one face, crop it, and save it."""
 
-    def __init__(self) -> None:
+    def __init__(self, camera_index: int | None = None) -> None:
         cascade_file = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
         self.cascade = cv2.CascadeClassifier(str(cascade_file))
         if self.cascade.empty():
@@ -25,6 +68,7 @@ class FaceCapture:
                 "Face detection model could not be loaded. "
                 "Reinstall opencv-python: pip install --force-reinstall opencv-python"
             )
+        self.camera_index = int(CAMERA_INDEX if camera_index is None else camera_index)
         self.cap = None
 
     # -----------------------------------------------------------------------
@@ -35,13 +79,14 @@ class FaceCapture:
         if self.is_opened():
             return
 
-        self.cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
+        self.cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
         if not self.cap.isOpened():
             self.cap.release()
             self.cap = None
             raise RuntimeError(
-                "Camera could not be opened. Close Teams/Zoom/skype, check Windows "
-                "camera privacy settings, then try again."
+                f"Camera {self.camera_index} could not be opened. Close "
+                "Teams/Zoom/Skype, check Windows camera privacy settings, or "
+                "choose another camera index, then try again."
             )
 
     def is_opened(self) -> bool:

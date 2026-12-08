@@ -95,6 +95,30 @@ MAX_PHOTOS = 10
 DEFAULT_PHOTOS = 10
 AUTO_CAPTURE_DELAY = 0.8  # seconds between automatic captures
 
+# Multi-camera support: list of OpenCV camera indexes. Usually 0 is the built-in
+# laptop camera and 1, 2, ... are USB/IP cameras. Override without editing code:
+#   set CAMERA_INDICES=0,1,2
+_camera_env = os.environ.get("CAMERA_INDICES", "").strip()
+CAMERA_INDICES = (
+    [int(part) for part in _camera_env.split(",") if part.strip().isdigit()]
+    if _camera_env
+    else [CAMERA_INDEX]
+)
+if not CAMERA_INDICES:
+    CAMERA_INDICES = [CAMERA_INDEX]
+CAMERA_PROBE_MAX_INDEX = int(os.environ.get("CAMERA_PROBE_MAX_INDEX", "4"))
+
+# ---------------------------------------------------------------------------
+# CO2 / classroom environment monitoring (IoT)
+# ---------------------------------------------------------------------------
+# Healthy rooms stay under ~1000 ppm. Above 1500 ppm ventilation is needed.
+CO2_WARN_PPM = float(os.environ.get("CO2_WARN_PPM", "1000"))
+CO2_DANGER_PPM = float(os.environ.get("CO2_DANGER_PPM", "1500"))
+CO2_ROOM = os.environ.get("CO2_ROOM", "Classroom")
+# Optional HTTP sensor. Expected JSON: {"ppm": 850, "temperature_c": 24.1,
+# "humidity_pct": 45}. Leave blank to use manual entry or the demo simulator.
+CO2_IOT_URL = os.environ.get("CO2_IOT_URL", "")
+
 
 # ---------------------------------------------------------------------------
 # Roll number safety

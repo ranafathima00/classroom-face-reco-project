@@ -473,3 +473,86 @@ def test_database_change_log_written_by_triggers():
     _student("T920", "Audit Kid", klass="AUDIT-CLASS")
     changes = [dict(r) for r in db.list_db_changes(limit=50, table_name="students")]
     assert any(row["detail"] == "T920" for row in changes)
+
+
+# ---------------------------------------------------------------------------
+# Multi-camera, CO2 monitoring and automatic lecture summary.
+# ---------------------------------------------------------------------------
+def test_multi_camera_configuration():
+    from face_capture import configured_camera_indices
+
+    indices = configured_camera_indices()
+    assert isinstance(indices, list)
+    assert indices, "at least one camera index must be configured"
+    assert all(isinstance(i, int) for i in indices)
+    assert len(indices) == len(set(indices)), "indexes should be unique"
+
+
+def test_co2_monitoring_and_alert():
+    assert db.co2_level(500)["key"] == "good"
+    assert db.co2_level(900)["key"] == "fair"
+    assert db.co2_level(1200)["key"] == "poor"
+    assert db.co2_level(1600)["key"] == "danger"
+
+    good = db.add_co2_reading(650, classroom="LAB-1", source="pytest")
+    assert good["level"]["key"] == "good"
+    assert good["id"]
+
+    bad = db.add_co2_reading(
+        1700, classroom="LAB-1", temperature_c=26.5, humidity_pct=50, source="pytest"
+    )
+    assert bad["level"]["key"] == "danger"
+
+    latest = db.latest_co2_reading("LAB-1")
+    assert latest is not None and latest["ppm"] == 1700
+
+    stats = db.co2_stats(hours=24, classroom="LAB-1")
+    assert stats["total"] >= 2
+    assert stats["max_ppm"] >= 1700
+
+    alert_types = [
+        r["event_type"]
+        for r in db.list_notifications(audience="admin", limit=100)
+    ]
+    assert "CO2_ALERT" in alert_types
+
+
+def test_automatic_lecture_summary():
+    _student("T930", "Summary Kid", klass="SUMMARY-CLASS")
+    session_id = db.create_session(
+        "Physics",
+        "SUMMARY-CLASS",
+        "2026-06-01 09:00:00",
+        "2026-06-01 10:00:00",
+        5,
+    )
+    db.mark_seen(
+        session_id,
+        "T930",
+        "2026-06-01 09:02:00",
+        5,
+        "2026-06-01 09:00:00",
+    )
+    db.add_co2_reading(
+        1100,
+        classroom="SUMMARY-CLASS",
+        source="pytest",
+        recorded_at="2026-06-01 09:30:00",
+        create_alert=False,
+    )
+    db.set_lecture_notes(session_id, "Covered Newton's second law.")
+
+    summary = db.get_lecture_notes(session_id)
+    assert "Newton" in summary
+
+    from lecture_summary import generate_lecture_summary
+
+    result = generate_lecture_summary(session_id)
+    assert result["session_id"] == session_id
+    assert result["stats"]["total"] >= 1
+    assert result["stats"]["present"] + result["stats"]["late"] >= 1
+    assert "Physics" in result["title"]
+    assert "Newton" in result["summary"]
+    assert result["co2"]["total"] >= 1
+    assert result["markdown"].startswith("# ")
+    assert result["highlights"]

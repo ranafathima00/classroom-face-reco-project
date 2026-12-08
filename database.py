@@ -14,6 +14,8 @@ from pathlib import Path
 
 from config import (
     BASE_DIR,
+    CO2_DANGER_PPM,
+    CO2_WARN_PPM,
     DB_BACKEND,
     DB_PATH,
     DATA_DIR,
@@ -343,8 +345,29 @@ def init_db() -> None:
                 value      TEXT,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
             );
+
+            -- 12. Classroom environment (CO2) readings from an IoT sensor,
+            -- a CSV import, or manual entry.
+            CREATE TABLE IF NOT EXISTS co2_readings (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                classroom      TEXT NOT NULL DEFAULT 'Classroom',
+                ppm            REAL NOT NULL,
+                temperature_c  REAL,
+                humidity_pct   REAL,
+                source         TEXT NOT NULL DEFAULT 'manual',
+                recorded_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_co2_recorded
+                ON co2_readings(recorded_at);
             """
         )
+
+        # Lecture notes are typed by the teacher and used in the auto summary.
+        session_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(class_sessions)")
+        }
+        if "lecture_notes" not in session_columns:
+            conn.execute("ALTER TABLE class_sessions ADD COLUMN lecture_notes TEXT")
 
         # Lightweight migration: older databases do not have these columns yet.
         attendance_columns = {
@@ -3854,3 +3877,214 @@ def detect_tampering(create_alert: bool = False, username: str = "") -> dict:
             set_setting("last_tamper_alert", now_dt.strftime("%Y-%m-%d %H:%M:%S"))
             write_audit(username, "TAMPER_DETECTED", "; ".join(problems[:3]))
     return result
+
+
+# ===========================================================================
+# Classroom environment (CO2) monitoring and lecture notes
+# ===========================================================================
+CO2_LEVELS = [
+    ("good", "Good", "Air is fresh. Keep teaching normally."),
+    ("fair", "Fair", "Air is getting stale. Consider opening a window soon."),
+    ("poor", "Poor", "Ventilate now. Concentration drops at this CO2 level."),
+    ("danger", "Danger", "Very high CO2. Open windows/doors and take a break."),
+]
+
+
+def co2_level(ppm: float) -> dict:
+    """Classify a CO2 reading into a friendly level."""
+    ppm = float(ppm)
+    warn = float(CO2_WARN_PPM)
+    danger = float(CO2_DANGER_PPM)
+    if ppm >= danger:
+        key = "danger"
+    elif ppm >= warn:
+        key = "poor"
+    elif ppm >= warn * 0.8:
+        key = "fair"
+    else:
+        key = "good"
+    label, advice = next(
+        (lvl, tip) for k, lvl, tip in CO2_LEVELS if k == key
+    )
+    return {"key": key, "label": label, "advice": advice}
+
+
+def add_co2_reading(
+    ppm: float,
+    classroom: str | None = None,
+    temperature_c: float | None = None,
+    humidity_pct: float | None = None,
+    source: str = "manual",
+    recorded_at: str | None = None,
+    username: str = "",
+    create_alert: bool = True,
+) -> dict:
+    """Store one CO2 reading and raise an alert when the air is poor."""
+    ppm = float(ppm)
+    if ppm < 0:
+        raise ValueError("CO2 ppm cannot be negative.")
+    room = (classroom or "").strip() or "Classroom"
+    when = recorded_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level = co2_level(ppm)
+    with db_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO co2_readings (
+                classroom, ppm, temperature_c, humidity_pct, source, recorded_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (room, ppm, temperature_c, humidity_pct, source, when),
+        )
+        reading_id = cursor.lastrowid
+
+        if create_alert and level["key"] in ("poor", "danger"):
+            last = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'last_co2_alert'"
+            ).fetchone()
+            now_dt = datetime.now()
+            should_alert = True
+            if last is not None and last["value"]:
+                try:
+                    should_alert = (
+                        now_dt
+                        - datetime.strptime(last["value"], "%Y-%m-%d %H:%M:%S")
+                    ) > timedelta(minutes=10)
+                except ValueError:
+                    should_alert = True
+            if should_alert:
+                text = (
+                    f"CO2 in {room} is {ppm:.0f} ppm ({level['label']}). "
+                    f"{level['advice']}"
+                )
+                for audience in ("admin", "teacher"):
+                    _push(conn, None, "CO2_ALERT", text, audience=audience)
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES ('last_co2_alert', ?, datetime('now','localtime'))
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (now_dt.strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+                _write_audit(conn, username, "CO2_ALERT", text)
+    return {"id": reading_id, "ppm": ppm, "level": level, "recorded_at": when}
+
+
+def list_co2_readings(limit: int = 200, classroom: str | None = None):
+    if classroom:
+        query = (
+            "SELECT * FROM co2_readings WHERE classroom = ? "
+            "ORDER BY recorded_at DESC, id DESC LIMIT ?"
+        )
+        params = (classroom, int(limit))
+    else:
+        query = (
+            "SELECT * FROM co2_readings "
+            "ORDER BY recorded_at DESC, id DESC LIMIT ?"
+        )
+        params = (int(limit),)
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def latest_co2_reading(classroom: str | None = None):
+    if classroom:
+        query = (
+            "SELECT * FROM co2_readings WHERE classroom = ? "
+            "ORDER BY recorded_at DESC, id DESC LIMIT 1"
+        )
+        params = (classroom,)
+    else:
+        query = (
+            "SELECT * FROM co2_readings "
+            "ORDER BY recorded_at DESC, id DESC LIMIT 1"
+        )
+        params = ()
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchone()
+
+
+def co2_stats(hours: int = 8, classroom: str | None = None) -> dict:
+    """Average/max/latest CO2 for the recent window (used by charts)."""
+    cutoff = (datetime.now() - timedelta(hours=int(hours))).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    clauses = ["recorded_at >= ?"]
+    params: list = [cutoff]
+    if classroom:
+        clauses.append("classroom = ?")
+        params.append(classroom)
+    where = " AND ".join(clauses)
+    with db_connection() as conn:
+        row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS total, COALESCE(AVG(ppm),0) AS avg_ppm,
+                   COALESCE(MAX(ppm),0) AS max_ppm, COALESCE(MIN(ppm),0) AS min_ppm
+            FROM co2_readings WHERE {where}
+            """,
+            params,
+        ).fetchone()
+        latest = conn.execute(
+            f"SELECT * FROM co2_readings WHERE {where} ORDER BY id DESC LIMIT 1",
+            params,
+        ).fetchone()
+    latest_dict = dict(latest) if latest is not None else None
+    return {
+        "hours": int(hours),
+        "total": row["total"] or 0,
+        "avg_ppm": round(row["avg_ppm"] or 0.0, 1),
+        "max_ppm": round(row["max_ppm"] or 0.0, 1),
+        "min_ppm": round(row["min_ppm"] or 0.0, 1),
+        "latest": latest_dict,
+        "level": co2_level(latest_dict["ppm"]) if latest_dict else None,
+    }
+
+
+def co2_stats_between(start: str, end: str, classroom: str | None = None) -> dict:
+    """CO2 statistics for one class session window (used in the summary)."""
+    clauses = ["recorded_at >= ?", "recorded_at <= ?"]
+    params: list = [start, end]
+    if classroom:
+        clauses.append("classroom = ?")
+        params.append(classroom)
+    where = " AND ".join(clauses)
+    with db_connection() as conn:
+        row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS total, COALESCE(AVG(ppm),0) AS avg_ppm,
+                   COALESCE(MAX(ppm),0) AS max_ppm
+            FROM co2_readings WHERE {where}
+            """,
+            params,
+        ).fetchone()
+    return {
+        "total": row["total"] or 0,
+        "avg_ppm": round(row["avg_ppm"] or 0.0, 1),
+        "max_ppm": round(row["max_ppm"] or 0.0, 1),
+    }
+
+
+def get_session(session_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM class_sessions WHERE id = ?", (int(session_id),)
+        ).fetchone()
+
+
+def set_lecture_notes(session_id: int, notes: str) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE class_sessions SET lecture_notes = ? WHERE id = ?",
+            ((notes or "").strip(), int(session_id)),
+        )
+
+
+def get_lecture_notes(session_id: int) -> str:
+    row = get_session(session_id)
+    if row is None:
+        return ""
+    try:
+        return (row["lecture_notes"] or "").strip()
+    except (IndexError, KeyError):
+        return ""

@@ -30,7 +30,7 @@ from database import (
     queue_offline_mark,
     sync_offline_queue,
 )
-from face_capture import FaceCapture
+from face_capture import FaceCapture, configured_camera_indices, probe_cameras
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
 
 
@@ -137,12 +137,81 @@ if mode == "Browser camera snapshot":
             st.warning("No faces detected.")
 
 else:
+    camera_indices = configured_camera_indices()
+    camera_labels = {f"Camera {index}": index for index in camera_indices}
+    cam_choice = st.selectbox("Camera", list(camera_labels.keys()), key="attendance_camera")
+    cam_index = camera_labels[cam_choice]
+
+    with st.expander("Multi-camera attendance sweep"):
+        st.caption(
+            "Grab one frame from every configured camera and mark every face. "
+            "Set `CAMERA_INDICES=0,1,...` to cover a larger classroom."
+        )
+        if st.button("Probe cameras", key="attendance_probe"):
+            for cam in probe_cameras():
+                if cam["available"]:
+                    st.success(
+                        f"Camera {cam['index']} available ({cam['resolution']})."
+                    )
+                else:
+                    st.caption(f"Camera {cam['index']} not available.")
+        if st.button("Scan all cameras and mark", key="attendance_sweep"):
+            sweep_messages = []
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for index in camera_indices:
+                cam = FaceCapture(index)
+                try:
+                    cam.start()
+                    frame = cam.read_frame()
+                except Exception as exc:
+                    st.warning(f"Camera {index}: {exc}")
+                    cam.stop()
+                    continue
+                cam.stop()
+                try:
+                    sweep_results = recognize_frame(frame)
+                except RecognitionError as exc:
+                    st.warning(f"Camera {index}: {exc}")
+                    continue
+                st.image(
+                    draw_results(frame, sweep_results),
+                    channels="BGR",
+                    caption=f"Camera {index}",
+                )
+                log_recognition_results(
+                    active["id"], sweep_results, username=user["username"]
+                )
+                unknown = [r for r in sweep_results if not r["known"]]
+                if unknown:
+                    log_unknown_face(
+                        active["id"], max(r["confidence"] for r in unknown)
+                    )
+                for r in sweep_results:
+                    if not r["known"]:
+                        continue
+                    info = mark_seen(
+                        active["id"],
+                        r["roll_number"],
+                        now_str,
+                        int(active["late_limit_minutes"]),
+                        active["start_time"],
+                    )
+                    if info and info["first_time"]:
+                        sweep_messages.append(
+                            f"Camera {index}: {info['name']} "
+                            f"({info['roll_number']}) {info['status']}"
+                        )
+            if sweep_messages:
+                st.success("Marked: " + " | ".join(sweep_messages))
+            else:
+                st.info("No new students were marked by the sweep.")
+
     max_frames = st.number_input("Frames to run", min_value=10, max_value=1000, value=120, step=10)
     run = st.button("Start attendance scan")
     frame_slot = st.empty()
     msg_slot = st.empty()
     if run:
-        camera = FaceCapture()
+        camera = FaceCapture(cam_index)
         try:
             camera.start()
             recent = []

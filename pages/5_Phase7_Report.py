@@ -9,6 +9,7 @@ from auth import require_login
 from database import (
     apply_manual_correction,
     finalize_session,
+    get_lecture_notes,
     get_overall_summary,
     get_session_report,
     get_student_attendance_history,
@@ -16,7 +17,9 @@ from database import (
     list_session_events,
     list_sessions,
     list_students,
+    set_lecture_notes,
 )
+from lecture_summary import generate_lecture_summary
 from reports_excel import session_xlsx, table_xlsx
 from reports_pdf import session_pdf, summary_pdf
 
@@ -226,6 +229,50 @@ if events:
     st.dataframe(events, hide_index=True, width="stretch")
 else:
     st.caption("No events recorded for this session.")
+
+# ---------------------------------------------------------------------------
+# Automatic lecture summary (educational AI component)
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("Automatic lecture summary (AI)")
+st.caption(
+    "Generated from attendance, punctuality, movement and classroom CO2 data, "
+    "plus your notes. It is produced locally, so it works offline."
+)
+notes_value = st.text_area(
+    "Teacher notes for this lecture",
+    value=get_lecture_notes(session_id),
+    height=100,
+    placeholder="Example: Covered normalisation and solved past-paper questions.",
+    key=f"lecture_notes_{session_id}",
+)
+n1, n2 = st.columns([1, 2])
+if n1.button("Save notes", key=f"save_notes_{session_id}"):
+    set_lecture_notes(session_id, notes_value)
+    st.success("Notes saved. The summary below uses them.")
+n2.caption("The summary refreshes automatically from the latest attendance.")
+
+try:
+    summary = generate_lecture_summary(session_id, notes=notes_value)
+except Exception as exc:
+    st.warning(f"Could not generate the summary: {exc}")
+    summary = None
+
+if summary:
+    st.markdown(f"#### {summary['title']}")
+    st.write(summary["summary"])
+    with st.expander("Highlights and recommendations"):
+        for item in summary["highlights"]:
+            st.write(f"- {item}")
+        st.write("**Recommendations**")
+        for item in summary["recommendations"]:
+            st.write(f"- {item}")
+    st.download_button(
+        "Download lecture summary (Markdown)",
+        data=summary["markdown"],
+        file_name=f"lecture_summary_{session_id}.md",
+        mime="text/markdown",
+    )
 
 # ---------------------------------------------------------------------------
 # Manual correction (full class list, not the filtered view)

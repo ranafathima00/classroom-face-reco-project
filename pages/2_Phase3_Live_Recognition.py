@@ -15,7 +15,7 @@ from PIL import Image
 
 from auth import require_login
 from database import log_recognition_results, log_unknown_face, push_notification
-from face_capture import FaceCapture
+from face_capture import FaceCapture, configured_camera_indices, probe_cameras
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
 
 
@@ -97,6 +97,69 @@ else:
         "or refresh the page. The run also stops at the frame limit."
     )
 
+    camera_indices = configured_camera_indices()
+    camera_labels = {f"Camera {index}": index for index in camera_indices}
+    cam_choice = st.selectbox("Camera", list(camera_labels.keys()))
+    cam_index = camera_labels[cam_choice]
+
+    with st.expander("Multi-camera sweep (supports larger classrooms)"):
+        st.caption(
+            "Configure extra USB/IP cameras with the `CAMERA_INDICES` setting "
+            "(for example `set CAMERA_INDICES=0,1`). A sweep grabs one frame "
+            "from each camera and recognizes every face, which covers a wider room."
+        )
+        if st.button("Probe cameras"):
+            for cam in probe_cameras():
+                if cam["available"]:
+                    st.success(
+                        f"Camera {cam['index']} available ({cam['resolution']})."
+                    )
+                else:
+                    st.caption(f"Camera {cam['index']} not available.")
+        if st.button("Scan all cameras now"):
+            sweep = []
+            for index in camera_indices:
+                cam = FaceCapture(index)
+                try:
+                    cam.start()
+                    frame = cam.read_frame()
+                except Exception as exc:
+                    st.warning(f"Camera {index}: {exc}")
+                    cam.stop()
+                    continue
+                cam.stop()
+                try:
+                    sweep_results = recognize_frame(frame)
+                except RecognitionError as exc:
+                    st.warning(f"Camera {index}: {exc}")
+                    continue
+                st.image(
+                    draw_results(frame, sweep_results),
+                    channels="BGR",
+                    caption=f"Camera {index}",
+                )
+                log_recognition_results(
+                    None, sweep_results, username=user["username"]
+                )
+                unknown = [r for r in sweep_results if not r["known"]]
+                if unknown:
+                    log_unknown_face(None, max(r["confidence"] for r in unknown))
+                for r in sweep_results:
+                    sweep.append(
+                        {
+                            "Camera": index,
+                            "Name": r["name"],
+                            "Roll No": r["roll_number"],
+                            "Class": r["class_name"],
+                            "Confidence": r["confidence"],
+                            "Status": "Known" if r["known"] else "Unknown",
+                        }
+                    )
+            if sweep:
+                st.dataframe(sweep, hide_index=True, width="stretch")
+            else:
+                st.warning("No cameras produced a usable frame.")
+
     col1, col2 = st.columns([1, 2])
     start = col1.button("Start live recognition")
     max_frames = col2.number_input(
@@ -108,7 +171,7 @@ else:
     info_slot = st.empty()
 
     if start:
-        camera = FaceCapture()
+        camera = FaceCapture(cam_index)
         try:
             camera.start()
             seen = {}

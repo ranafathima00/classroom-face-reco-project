@@ -37,6 +37,7 @@ flowchart LR
 | `config.py` | Paths, thresholds, retention, lockout, SMTP, DB backend. Env-overridable. |
 | `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
 | `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
+| `lecture_summary.py` | Offline, deterministic lecture summary from attendance, movement, CO2 and teacher notes. |
 | `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks, device/IP capture, emergency sidebar banner, daily retention check. |
 | `biometrics.py` | Fernet encryption at rest, decrypt-aware image loading, migration of old photos. |
 | `recognition.py` | Train LBPH model, per-student models, margin check, multi-face recognition. |
@@ -210,6 +211,15 @@ erDiagram
         string row_id
         string detail
         string changed_at
+    }
+    CO2_READINGS {
+        int id PK
+        string classroom
+        float ppm
+        float temperature_c
+        float humidity_pct
+        string source
+        string recorded_at
     }
 ```
 

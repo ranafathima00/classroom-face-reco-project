@@ -45,7 +45,10 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 9:30 | Fingerprint login | Open **http://localhost:8501**, go to the **Fingerprint login** tab, enter the username, click **Sign in with fingerprint** and touch the sensor. Show that the server verifies the signature and updates the sign counter. |
 | 9:40 | Installable app (PWA) | Show the installed **Classroom Attendance** app opening in its own window (no address bar). Explain the manifest and service worker. |
 | 9:40 | Offline mode | On Phase 4 save an offline mark, then click **Sync now** and show it applied with Present/Late rules. |
-| 9:40 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
+| 9:42 | Multi-camera | On Phase 3/4 show the **Camera** selector and **Scan all cameras** sweep. Say extra USB/IP cameras are set with `CAMERA_INDICES`. |
+| 9:44 | Automatic lecture summary | On Phase 7 add teacher notes and show the generated summary with highlights, CO2 average and recommendations; download the Markdown. |
+| 9:46 | CO2 monitoring (IoT) | On Classroom Environment (CO2) simulate a reading, show the colour status and chart, then show that a high reading raises a `CO2_ALERT`. |
+| 9:48 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
 
@@ -73,6 +76,9 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 | `18_ai_monitoring.png` | `/Analytics` | AI performance metrics, fairness table, explainability table |
 | `19_emergency.png` | `/Notifications` | Raise/resolve emergency form and active alert banner |
 | `20_offline_mode.png` | `/Phase4_Attendance` | Offline queue, sync button, queued rows |
+| `21_multi_camera.png` | `/Phase3_Live_Recognition` | Camera selector, probe results, multi-camera sweep table |
+| `22_lecture_summary.png` | `/Phase7_Report` | Generated summary, highlights, recommendations, download |
+| `23_co2_monitoring.png` | `/Classroom_Environment` | Latest status, CO2 chart, readings table |
 
 Tip: on Windows press **Win + Shift + S** for a region screenshot, then paste
 into Paint and save as PNG. Do not include real student photos in the report if
@@ -134,7 +140,7 @@ less robust than deep-learning embeddings in poor light.
 A: `pytest` covers lockout/2FA, audit logging, consent/withdrawal, parent
 notifications (late, absent, left early), daily summary counts, occupancy,
 student accounts/summary, staff face-login rows and fingerprint credential rows.
-Streamlit `AppTest` smoke-tests all 13 pages, and `check_model.py` validates
+Streamlit `AppTest` smoke-tests all 14 pages, and `check_model.py` validates
 recognition accuracy.
 
 **Q: How does fingerprint login work?**
@@ -191,6 +197,29 @@ admins, teachers and students. While any alert is active, `require_login()` show
 a red banner in the sidebar on every page. A teacher/admin resolves it, which is
 also written to the audit log.
 
+**Q: How does multi-camera support work?**
+A: `CAMERA_INDICES` lists the OpenCV camera indexes (usually `0` is the laptop
+camera and `1+` are USB/IP cameras). `FaceCapture(camera_index)` opens a chosen
+camera, and the Phase 3/4 pages offer a **Probe cameras** button plus a
+**Scan all cameras** sweep that recognizes one frame per camera. Every sweep
+frame is logged like a normal recognition, so explainability and unknown-face
+alerts still apply.
+
+**Q: How is the automatic lecture summary generated without an LLM?**
+A: `lecture_summary.py` reads the session's attendance, punctuality, exit/return
+events, CO2 average/peak and the teacher's notes, then applies rules to choose
+what matters (low attendance, many late arrivals, poor air). It produces a
+deterministic paragraph, highlights, recommendations and a Markdown download.
+That means it works offline and is reproducible; a cloud LLM can be added later
+behind the same function.
+
+**Q: How does CO2 monitoring connect to IoT?**
+A: `co2_readings` stores ppm, temperature, humidity, source and timestamp.
+Readings arrive by manual entry, CSV import, or an HTTP sensor set with
+`CO2_IOT_URL` (a JSON endpoint). A built-in simulator demonstrates it without
+hardware. Readings above `CO2_WARN_PPM`/`CO2_DANGER_PPM` raise a `CO2_ALERT`
+notification, and the lecture summary includes the lesson's CO2 average and peak.
+
 ## 5. Known limitations to state honestly
 
 - CPU LBPH accuracy depends on lighting and photo quality.
@@ -201,11 +230,15 @@ also written to the audit log.
   in the in-app Notifications page.
 - MySQL was not installed on the development laptop, so only SQLite was
   executed end-to-end.
+- Multi-camera needs more than one physical camera to show live; the sweep and
+  probe are tested and degrade gracefully when a camera is missing.
+- CO2 monitoring needs a real sensor for live IoT data; the page includes manual
+  entry, CSV import and a simulator so the feature is still demonstrable.
 - Screenshots must not expose real students without consent.
 
 ## 6. Final checklist
 
-- [ ] All 13 pages open without errors.
+- [ ] All 14 pages open without errors.
 - [ ] `pytest` passes.
 - [ ] `check_model.py` accuracy reported.
 - [ ] Backup created and listed.
@@ -218,5 +251,8 @@ also written to the audit log.
 - [ ] AI performance, fairness and explainability tables populated.
 - [ ] Offline mark queued and synced.
 - [ ] Automatic retention check and privacy summary shown.
+- [ ] Camera selector and multi-camera sweep demonstrated (or gracefully empty).
+- [ ] Automatic lecture summary generated and downloaded.
+- [ ] CO2 reading added/simulated; status, chart and alert shown.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.
