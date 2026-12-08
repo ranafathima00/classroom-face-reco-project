@@ -293,3 +293,21 @@ def test_fingerprint_login_credential_rows():
     assert removed == 1
     assert db.count_webauthn_credentials(user["id"]) == 0
     assert db.get_user(user["id"])["fingerprint_enabled"] == 0
+
+
+def test_pwa_manifest_and_shell():
+    import pwa_app
+
+    manifest = pwa_app.MANIFEST
+    assert manifest["name"] == "Classroom Attendance"
+    assert manifest["start_url"] == "/"
+    assert manifest["scope"] == "/"
+    assert manifest["display"] == "standalone"
+    sizes = {icon["sizes"] for icon in manifest["icons"]}
+    assert {"192x192", "512x512"} <= sizes
+
+    html = pwa_app._index_html()
+    assert 'rel="manifest"' in html
+    assert "/manifest.webmanifest" in html
+    assert "/sw.js" in html
+    assert html.count("</head>") == 1

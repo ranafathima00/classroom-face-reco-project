@@ -16,11 +16,14 @@ CLASSRFACE RECOproject/
 ├─ .gitignore                  # keeps database/face photos out of Git
 ├─ main.py                     # desktop entry point (Tkinter)
 ├─ app_streamlit.py            # browser localhost version
+├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
+├─ assets/                     # app icons and PWA icons
 ├─ RUN_BROWSER.bat             # batch browser launcher
+├─ RUN_PWA.bat                 # batch installable-app launcher
 ├─ RUN_DESKTOP.bat             # batch desktop launcher
 ├─ launcher.py                 # Python source for the EXE launcher
 ├─ BUILD_LAUNCHER.bat          # rebuilds the EXE
-├─ ClassroomAttendanceLauncher.exe  # double-click browser launcher
+├─ ClassroomAttendanceLauncher.exe  # double-click app / PWA launcher
 ├─ config.py                   # all settings in one place
 ├─ database.py                 # SQLite setup + helper functions
 ├─ face_capture.py             # webcam + face detection + crop saving
@@ -122,17 +125,50 @@ ClassroomAttendanceLauncher.exe
 
 It will:
 
-1. start the Streamlit server on `127.0.0.1:8501` if it is not already running,
+1. start the local server on `127.0.0.1:8501` if it is not already running,
 2. open `http://localhost:8501` in your default browser (so fingerprint login works),
 3. show a small window with **Open app again**, **Desktop shortcut** and **Stop & exit**.
 
 Click **Desktop shortcut** once to put a **Classroom Attendance** icon on your
 desktop. After that you can start the whole system from that icon.
 
+The EXE runs `pwa_app.py`, so the site is **installable as a PWA** (see 2d).
+
 If you change `launcher.py`, rebuild the EXE by double-clicking `BUILD_LAUNCHER.bat`.
 
 The EXE is ignored by Git because it is a build file. The source `launcher.py`
 is committed instead.
+
+---
+
+## 2d. Install as an app (PWA)
+
+`pwa_app.py` adds a web-app manifest and service worker to the normal Streamlit
+server. That is what makes the browser show an **Install** option.
+
+1. Start the app with `ClassroomAttendanceLauncher.exe`, `RUN_PWA.bat`, or:
+   ```powershell
+   .\.venv\Scripts\python.exe pwa_app.py
+   ```
+2. Open **http://localhost:8501**.
+3. In **Chrome** or **Edge**, click the **Install** icon in the address bar
+   (or menu -> **Apps -> Install this site as an app**).
+4. The app then opens in its own window with the Classroom Attendance icon and
+   no browser address bar.
+
+Windows Start Menu and the desktop shortcut will list it as **Classroom
+Attendance**. To remove it, open the app, use the three-dot menu, and choose
+**Uninstall Classroom Attendance**.
+
+PWA notes:
+
+- Install works on `localhost` because browsers treat localhost as secure.
+- A phone can install it only if the app is hosted on an HTTPS address that the
+  phone can reach; a phone cannot open this laptop's `localhost`.
+- The service worker caches only the app shell (icons, manifest, page shell).
+  Streamlit data always comes from the live server, so attendance data is never
+  stale.
+- Fingerprint login, face login, camera and all pages behave exactly as before.
 
 ### Fingerprint (Windows Hello) login
 

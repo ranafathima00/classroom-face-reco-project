@@ -39,6 +39,7 @@ def project_dir() -> Path:
 BASE = project_dir()
 PYTHON_EXE = BASE / ".venv" / "Scripts" / "python.exe"
 APP_FILE = BASE / "app_streamlit.py"
+PWA_FILE = BASE / "pwa_app.py"
 ICON_FILE = BASE / "assets" / "app.ico"
 
 
@@ -52,7 +53,7 @@ def port_is_open() -> bool:
 
 
 def start_streamlit():
-    """Start Streamlit as a hidden child process. Returns (process, already_running)."""
+    """Start the app (PWA mode) hidden. Returns (process, already_running)."""
     if port_is_open():
         return None, True
 
@@ -65,8 +66,11 @@ def start_streamlit():
     if not APP_FILE.exists():
         raise FileNotFoundError(f"App file not found:\n{APP_FILE}")
 
-    process = subprocess.Popen(
-        [
+    if PWA_FILE.exists():
+        command = [str(PYTHON_EXE), str(PWA_FILE)]
+    else:
+        # Fallback: plain Streamlit mode without the installable PWA assets.
+        command = [
             str(PYTHON_EXE),
             "-m",
             "streamlit",
@@ -80,7 +84,10 @@ def start_streamlit():
             "true",
             "--browser.gatherUsageStats",
             "false",
-        ],
+        ]
+
+    process = subprocess.Popen(
+        command,
         cwd=str(BASE),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -133,7 +140,7 @@ class LauncherWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Classroom Attendance")
-        self.root.geometry("480x250")
+        self.root.geometry("480x280")
         self.root.resizable(False, False)
         if ICON_FILE.exists():
             try:
@@ -154,10 +161,18 @@ class LauncherWindow:
 
         tk.Label(
             root,
-            text="Fingerprint, face and password login",
+            text="Fingerprint, face and password login - installable app",
             font=("Segoe UI", 9),
             fg="#555555",
-        ).pack(pady=(0, 8))
+        ).pack(pady=(0, 6))
+
+        tk.Label(
+            root,
+            text="In Chrome/Edge use the Install icon in the address bar to add it as an app.",
+            font=("Segoe UI", 8),
+            fg="#777777",
+            wraplength=440,
+        ).pack(pady=(0, 2))
 
         tk.Label(root, textvariable=self.status, wraplength=440).pack(pady=4)
 

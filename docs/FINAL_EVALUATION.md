@@ -15,6 +15,8 @@ screenshots to capture, and the questions an examiner is likely to ask.
 3. Log in with `admin / admin123` (or the account you created).
 4. On **Security**, confirm fingerprint login is enrolled for the demo account
    and touch the sensor once to test it before the examiner arrives.
+5. Install the PWA once in Chrome/Edge (address-bar **Install** icon) so the
+   standalone app is ready to show.
 4. Create a backup: `./.venv/Scripts/python.exe backup.py create --label demo`.
 5. Run the tests once: `./.venv/Scripts/python.exe -m pytest -q`.
 6. Confirm `check_model.py` prints accuracy near 100% for the demo students.
@@ -37,6 +39,7 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 9:00 | Student Dashboard | Sign in as a student account (or preview one): own attendance %, subjects, history, downloads and messages. |
 | 9:20 | Face login | Log out, sign in from the **Face login** tab with an enrolled admin/teacher face; note 2FA still applies. |
 | 9:30 | Fingerprint login | Open **http://localhost:8501**, go to the **Fingerprint login** tab, enter the username, click **Sign in with fingerprint** and touch the sensor. Show that the server verifies the signature and updates the sign counter. |
+| 9:40 | Installable app (PWA) | Show the installed **Classroom Attendance** app opening in its own window (no address bar). Explain the manifest and service worker. |
 | 9:40 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
@@ -132,6 +135,13 @@ the server sends a random challenge, the sensor signs it, and the server verifie
 the signature with the stored public key and checks the sign counter. No
 fingerprint image is ever stored.
 
+**Q: What makes this an installable app?**
+A: `pwa_app.py` serves a web app manifest (`/manifest.webmanifest`) and a service
+worker (`/sw.js`) at the root, plus 192/512 icons, and injects the manifest and
+registration tags into Streamlit's index page. The browser therefore offers
+**Install app**, and the installed window runs standalone. The same code, database
+and fingerprint flow are reused; only the launch layer changes.
+
 ## 5. Known limitations to state honestly
 
 - CPU LBPH accuracy depends on lighting and photo quality.
@@ -152,6 +162,7 @@ fingerprint image is ever stored.
 - [ ] Backup created and listed.
 - [ ] Login, 2FA, consent, notifications demonstrated.
 - [ ] Student dashboard, staff face login and fingerprint login demonstrated.
+- [ ] Installed PWA opens in its own window.
 - [ ] PDF, Excel and CSV downloaded; present/absent lists checked.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.
