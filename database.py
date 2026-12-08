@@ -2188,6 +2188,57 @@ def get_session_summaries(start_date: str | None = None, end_date: str | None = 
     return summaries
 
 
+def get_student_attendance_history(
+    student_id: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+):
+    """Per-session attendance history for one student (attendance history)."""
+    clauses = ["a.student_id = ?"]
+    params: list = [student_id]
+    if start_date:
+        clauses.append("date(cs.start_time) >= date(?)")
+        params.append(start_date)
+    if end_date:
+        clauses.append("date(cs.start_time) <= date(?)")
+        params.append(end_date)
+    where = " WHERE " + " AND ".join(clauses)
+
+    query = f"""
+        SELECT
+            cs.id AS session_id,
+            cs.start_time,
+            cs.end_time,
+            cs.subject,
+            cs.class_name,
+            COALESCE(a.corrected_status, a.status) AS status,
+            a.status AS original_status,
+            a.first_seen,
+            a.last_seen,
+            a.exit_time,
+            a.left_early,
+            a.left_early_at,
+            a.total_away_seconds,
+            a.permitted_exit,
+            a.manual_override,
+            a.notes
+        FROM attendance a
+        JOIN class_sessions cs ON cs.id = a.session_id
+        {where}
+        ORDER BY cs.start_time DESC, cs.id DESC
+    """
+    with db_connection() as conn:
+        rows = [dict(r) for r in conn.execute(query, params).fetchall()]
+
+    for row in rows:
+        if row.get("left_early"):
+            row["status"] = "Left Early"
+        row["left_early"] = bool(row.get("left_early"))
+        row["permitted_exit"] = bool(row.get("permitted_exit"))
+        row["manual_override"] = bool(row.get("manual_override"))
+    return rows
+
+
 def get_subject_summaries(start_date: str | None = None, end_date: str | None = None):
     grouped = {}
     for session in get_session_summaries(start_date, end_date):

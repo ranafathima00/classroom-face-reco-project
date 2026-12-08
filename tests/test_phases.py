@@ -183,3 +183,38 @@ def test_occupancy_after_seen():
     occupancy = db.get_occupancy(session_id, window_minutes=60 * 24 * 365)
     assert occupancy["total"] == 1
     assert occupancy["in_room"] == 1
+
+# ---------------------------------------------------------------------------
+# Checklist additions: student ID, exit time, attendance history
+# ---------------------------------------------------------------------------
+def test_student_code_and_history():
+    student_id = db.save_registration(
+        "Code Student", "C001", "CSE-A", [], student_code="SID-001",
+        consent_given=True, consent_note="pytest",
+    )
+    rows = [dict(r) for r in db.list_students()]
+    assert any(r["student_code"] == "SID-001" for r in rows)
+
+    # duplicate student code rejected
+    try:
+        db.save_registration("Other", "C002", "CSE-A", [], student_code="SID-001", consent_given=True)
+        assert False, "expected duplicate student_code error"
+    except Exception as exc:
+        assert "already" in str(exc).lower()
+
+    # update student code
+    db.update_student(student_id, "Code Student", "C001", "CSE-A", student_code="SID-001X")
+    rows = [dict(r) for r in db.list_students()]
+    assert any(r["student_code"] == "SID-001X" for r in rows)
+
+    # history + exit time
+    session_id = db.create_session("Maths", "CSE-A", "2026-01-01 09:00:00", "2026-01-01 10:00:00", 10)
+    db.mark_seen(session_id, "C001", "2026-01-01 09:05:00", 10, "2026-01-01 09:00:00")
+    db.mark_exit_alert(session_id, "C001", "2026-01-01 09:30:00", "2026-01-01 09:20:00")
+    report = db.get_session_report(session_id)
+    assert report[0]["exit_time"] == "2026-01-01 09:20:00"
+
+    history = db.get_student_attendance_history(student_id)
+    assert len(history) == 1
+    assert history[0]["subject"] == "Maths"
+    assert history[0]["exit_time"] == "2026-01-01 09:20:00"

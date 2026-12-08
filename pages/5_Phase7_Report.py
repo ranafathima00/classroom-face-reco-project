@@ -11,9 +11,11 @@ from database import (
     finalize_session,
     get_overall_summary,
     get_session_report,
+    get_student_attendance_history,
     list_breaks,
     list_session_events,
     list_sessions,
+    list_students,
 )
 from reports_excel import session_xlsx, table_xlsx
 from reports_pdf import session_pdf, summary_pdf
@@ -240,3 +242,51 @@ if st.button("Apply correction"):
         st.rerun()
     except Exception as exc:
         st.error(str(exc))
+
+# ---------------------------------------------------------------------------
+# Per-student attendance history
+# ---------------------------------------------------------------------------
+st.subheader("Student attendance history")
+students = [dict(r) for r in list_students()]
+if not students:
+    st.caption("No students registered.")
+else:
+    student_labels = {
+        f"{(r['student_code'] or r['roll_number'])} - {r['name']} ({r['class_name']})": r["id"]
+        for r in students
+    }
+    student_choice = st.selectbox("Student", list(student_labels.keys()), key="history_student")
+    history = get_student_attendance_history(student_labels[student_choice])
+    if not history:
+        st.caption("No attendance history for this student yet.")
+    else:
+        st.dataframe(history, hide_index=True, width="stretch")
+        total_h = len(history)
+        present_h = sum(1 for r in history if r["status"] in ("Present", "Late"))
+        absent_h = sum(1 for r in history if r["status"] == "Absent")
+        early_h = sum(1 for r in history if r["left_early"])
+        pct_h = round((present_h / total_h) * 100, 1) if total_h else 0.0
+        h1, h2, h3, h4 = st.columns(4)
+        h1.metric("Sessions", total_h)
+        h2.metric("Present/Late", present_h)
+        h3.metric("Absent", absent_h)
+        h4.metric("Attendance %", f"{pct_h}%")
+        c1, c2, c3 = st.columns(3)
+        c1.download_button(
+            "Download history CSV",
+            data=to_csv(history),
+            file_name=f"attendance_history_{student_labels[student_choice]}.csv",
+            mime="text/csv",
+        )
+        c2.download_button(
+            "Download history Excel",
+            data=table_xlsx("Attendance History", history),
+            file_name=f"attendance_history_{student_labels[student_choice]}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        c3.download_button(
+            "Download history PDF",
+            data=summary_pdf("Student Attendance History", history),
+            file_name=f"attendance_history_{student_labels[student_choice]}.pdf",
+            mime="application/pdf",
+        )

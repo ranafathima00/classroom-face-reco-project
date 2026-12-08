@@ -61,7 +61,7 @@ if not overview:
     st.stop()
 
 labels = {
-    f"{row['name']} ({row['roll_number']}) - "
+    f"{row['name']} ({(row['student_code'] or row['roll_number'])}) - "
     f"{'consent' if row['consent_given'] else 'withdrawn'}": row
     for row in overview
 }
