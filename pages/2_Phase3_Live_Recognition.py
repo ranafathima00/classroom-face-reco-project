@@ -24,7 +24,7 @@ def pil_to_bgr(uploaded_file):
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Phase 3 - Live Multi-Face Recognition")
 st.caption("Recognizes several students at once. Known = green, Unknown = red.")

@@ -29,7 +29,7 @@ def to_csv(rows) -> bytes:
     return output.getvalue().encode("utf-8")
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Phase 7 - Attendance Report")
 st.caption("View entry/exit/return/away details, export CSV/PDF, and apply manual corrections.")

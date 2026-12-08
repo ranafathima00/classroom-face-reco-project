@@ -218,3 +218,53 @@ def test_student_code_and_history():
     assert len(history) == 1
     assert history[0]["subject"] == "Maths"
     assert history[0]["exit_time"] == "2026-01-01 09:20:00"
+
+def test_student_dashboard_account_and_summary():
+    sid = db.save_registration(
+        "Dashboard Student", "D001", "CSE-A", [], student_code="SID-DASH",
+        student_contact="dash@example.com",
+        consent_given=True, consent_note="pytest",
+    )
+    account_id = db.create_user("dashstudent", "pass1", "student", student_id=sid)
+    assert account_id
+
+    result = db.attempt_login("dashstudent", "pass1")
+    assert result["status"] == "ok"
+    assert result["user"]["role"] == "student"
+    assert result["user"]["student_id"] == sid
+
+    db.create_session(
+        "Physics", "CSE-A", "2026-02-01 09:00:00", "2026-02-01 10:00:00", 10
+    )
+    summary = db.get_student_summary(sid)
+    assert summary["total"] == 1
+    assert summary["absent"] == 1
+
+    # A student can only have one login account.
+    try:
+        db.create_user("dashstudent2", "pass1", "student", student_id=sid)
+        assert False, "expected already-linked error"
+    except ValueError as exc:
+        assert "already" in str(exc).lower()
+
+    # Student messages are isolated by student id.
+    db.push_student_notification(sid, None, "TEST", "hello")
+    rows = db.list_notifications(audience="student", student_id=sid, limit=10)
+    assert any(r["message"] == "hello" for r in rows)
+
+def test_staff_face_login_enrollment_rows():
+    db.create_user("faceadmin", "pass1", "admin")
+    user = next(u for u in db.list_users() if u["username"] == "faceadmin")
+    assert user["face_login_enabled"] == 0
+
+    db.set_face_login(user["id"], True, username="faceadmin")
+    assert db.get_user(user["id"])["face_login_enabled"] == 1
+
+    db.add_staff_face(user["id"], "data/staff_faces/fake.jpg")
+    assert db.count_staff_faces(user["id"]) == 1
+    assert len(db.list_staff_faces(user["id"])) == 1
+
+    paths = db.delete_staff_faces(user["id"])
+    assert paths == ["data/staff_faces/fake.jpg"]
+    assert db.count_staff_faces(user["id"]) == 0
+    assert db.get_user(user["id"])["face_login_enabled"] == 0

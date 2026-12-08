@@ -19,7 +19,7 @@ from database import (
 )
 
 
-user = require_login()
+user = require_login(roles=["admin", "teacher"])
 is_admin = user["role"] == "admin"
 
 st.title("Privacy and Consent")

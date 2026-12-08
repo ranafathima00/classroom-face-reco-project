@@ -25,7 +25,7 @@ def pil_to_bgr(uploaded_file):
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Phase 2 - Face Recognition Test")
 st.caption(f"Backend: {backend_name()} - no GPU and no dlib needed.")

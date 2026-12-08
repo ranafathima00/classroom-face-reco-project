@@ -138,14 +138,24 @@ def init_db() -> None:
                 username      TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 role          TEXT NOT NULL DEFAULT 'teacher'
-                              CHECK(role IN ('admin','teacher')),
+                              CHECK(role IN ('admin','teacher','student')),
+                student_id    INTEGER REFERENCES students(id) ON DELETE SET NULL,
                 created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
                 totp_secret   TEXT,
                 totp_enabled  INTEGER NOT NULL DEFAULT 0,
+                face_login_enabled INTEGER NOT NULL DEFAULT 0,
                 last_login_at TEXT,
                 last_login_ip TEXT,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until  TEXT
+            );
+
+            -- Face photos enrolled for admin/teacher face login.
+            CREATE TABLE IF NOT EXISTS staff_face_images (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                file_path   TEXT NOT NULL UNIQUE,
+                captured_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
             );
 
             -- Instant notifications shown on the teacher dashboard
@@ -268,10 +278,51 @@ def init_db() -> None:
             "last_login_ip": "TEXT",
             "failed_attempts": "INTEGER NOT NULL DEFAULT 0",
             "locked_until": "TEXT",
+            "student_id": "INTEGER",
+            "face_login_enabled": "INTEGER NOT NULL DEFAULT 0",
         }
         for column, definition in user_new_columns.items():
             if column not in user_columns:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+
+        # Older databases restrict role to admin/teacher. Rebuild the table so
+        # student accounts can sign in to the Student Dashboard.
+        users_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        if users_sql and "'student'" not in (users_sql["sql"] or ""):
+            conn.executescript(
+                """
+                CREATE TABLE users_new (
+                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username      TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    role          TEXT NOT NULL DEFAULT 'teacher'
+                                  CHECK(role IN ('admin','teacher','student')),
+                    student_id    INTEGER REFERENCES students(id) ON DELETE SET NULL,
+                    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                    totp_secret   TEXT,
+                    totp_enabled  INTEGER NOT NULL DEFAULT 0,
+                    face_login_enabled INTEGER NOT NULL DEFAULT 0,
+                    last_login_at TEXT,
+                    last_login_ip TEXT,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    locked_until  TEXT
+                );
+                INSERT INTO users_new (
+                    id, username, password_hash, role, student_id, created_at,
+                    totp_secret, totp_enabled, face_login_enabled, last_login_at,
+                    last_login_ip, failed_attempts, locked_until
+                )
+                SELECT
+                    id, username, password_hash, role, student_id, created_at,
+                    totp_secret, totp_enabled, face_login_enabled, last_login_at,
+                    last_login_ip, failed_attempts, locked_until
+                FROM users;
+                DROP TABLE users;
+                ALTER TABLE users_new RENAME TO users;
+                """
+            )
 
         # Notification routing columns.
         notification_columns = {
@@ -309,6 +360,14 @@ def get_student_by_roll(roll_number: str):
     with db_connection() as conn:
         return conn.execute(
             "SELECT * FROM students WHERE roll_number = ?", (roll_number,)
+        ).fetchone()
+
+
+def get_student(student_id: int):
+    """Return one student row by database id (used by the student dashboard)."""
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM students WHERE id = ?", (student_id,)
         ).fetchone()
 
 
@@ -1365,7 +1424,15 @@ def authenticate(username: str, password: str):
     # Trim invisible spaces from the password (common with copy/paste/autofill).
     if row is None or not _check_password((password or "").strip(), row["password_hash"]):
         return None
-    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "student_id": row["student_id"] if "student_id" in row.keys() else None,
+        "face_login_enabled": (
+            row["face_login_enabled"] if "face_login_enabled" in row.keys() else 0
+        ),
+    }
 
 
 def reset_password(username: str, new_password: str, role: str = "admin") -> str:
@@ -1400,17 +1467,38 @@ def reset_password(username: str, new_password: str, role: str = "admin") -> str
         return "updated"
 
 
-def create_user(username: str, password: str, role: str = "teacher") -> int:
+def create_user(
+    username: str,
+    password: str,
+    role: str = "teacher",
+    student_id: int | None = None,
+) -> int:
     username = (username or "").strip()
     if not username or len(password or "") < 4:
         raise ValueError("Username is required and password needs at least 4 characters.")
-    if role not in ("admin", "teacher"):
-        raise ValueError("Role must be 'admin' or 'teacher'.")
+    if role not in ("admin", "teacher", "student"):
+        raise ValueError("Role must be 'admin', 'teacher' or 'student'.")
     with db_connection() as conn:
+        if role == "student":
+            if student_id is None:
+                raise ValueError("Choose the student this login belongs to.")
+            student = conn.execute(
+                "SELECT id FROM students WHERE id = ?", (student_id,)
+            ).fetchone()
+            if student is None:
+                raise ValueError("Student not found.")
+            linked = conn.execute(
+                "SELECT id FROM users WHERE student_id = ?", (student_id,)
+            ).fetchone()
+            if linked is not None:
+                raise ValueError("That student already has a login account.")
+        else:
+            student_id = None
         try:
             cursor = conn.execute(
-                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-                (username, _hash_password(password), role),
+                "INSERT INTO users (username, password_hash, role, student_id) "
+                "VALUES (?, ?, ?, ?)",
+                (username, _hash_password(password), role, student_id),
             )
         except Exception as exc:
             if isinstance(exc, sqlite3.IntegrityError) or "Duplicate" in str(exc):
@@ -1423,9 +1511,13 @@ def list_users():
     with db_connection() as conn:
         return conn.execute(
             """
-            SELECT id, username, role, created_at, totp_enabled,
-                   last_login_at, last_login_ip
-            FROM users ORDER BY username
+            SELECT u.id, u.username, u.role, u.student_id, u.created_at,
+                   u.totp_enabled, u.face_login_enabled, u.last_login_at,
+                   u.last_login_ip, s.name AS student_name, s.roll_number,
+                   s.student_code
+            FROM users u
+            LEFT JOIN students s ON s.id = u.student_id
+            ORDER BY u.username
             """
         ).fetchall()
 
@@ -1441,6 +1533,84 @@ def delete_user(user_id: int) -> None:
         if row["role"] == "admin" and admins <= 1:
             raise ValueError("Cannot delete the last admin account.")
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+# ---------------------------------------------------------------------------
+# Staff face login (admin / teacher biometrics)
+# ---------------------------------------------------------------------------
+def get_user(user_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+
+
+def add_staff_face(user_id: int, file_path: str) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO staff_face_images (user_id, file_path) VALUES (?, ?)",
+            (user_id, file_path),
+        )
+        return cursor.lastrowid
+
+
+def count_staff_faces(user_id: int) -> int:
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS c FROM staff_face_images WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()["c"]
+
+
+def list_staff_faces(user_id: int):
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM staff_face_images WHERE user_id = ? ORDER BY id",
+            (user_id,),
+        ).fetchall()
+
+
+def delete_staff_faces(user_id: int) -> list[str]:
+    """Remove the database rows and return the stored file paths."""
+    with db_connection() as conn:
+        rows = conn.execute(
+            "SELECT file_path FROM staff_face_images WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        conn.execute("DELETE FROM staff_face_images WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "UPDATE users SET face_login_enabled = 0 WHERE id = ?", (user_id,)
+        )
+    return [row["file_path"] for row in rows]
+
+
+def set_face_login(user_id: int, enabled: bool, username: str = "") -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE users SET face_login_enabled = ? WHERE id = ?",
+            (1 if enabled else 0, user_id),
+        )
+        _write_audit(
+            conn,
+            username,
+            "FACE_LOGIN_ENABLED" if enabled else "FACE_LOGIN_DISABLED",
+            f"user id {user_id}",
+        )
+
+
+def list_face_login_users():
+    """Admin/teacher accounts that have enabled face login."""
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT u.id, u.username, u.role, u.face_login_enabled,
+                   COUNT(f.id) AS face_count
+            FROM users u
+            LEFT JOIN staff_face_images f ON f.user_id = u.id
+            WHERE u.role IN ('admin', 'teacher')
+            GROUP BY u.id
+            ORDER BY u.username
+            """
+        ).fetchall()
 
 
 # ---------------------------------------------------------------------------
@@ -1468,7 +1638,15 @@ def list_audit_log(limit: int = 100):
 
 
 def _public_user(row) -> dict:
-    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "student_id": row["student_id"] if "student_id" in row.keys() else None,
+        "face_login_enabled": (
+            row["face_login_enabled"] if "face_login_enabled" in row.keys() else 0
+        ),
+    }
 
 
 def _now_pair():
@@ -1644,8 +1822,8 @@ def get_user_security(user_id: int):
     with db_connection() as conn:
         return conn.execute(
             """
-            SELECT id, username, role, totp_enabled, last_login_at,
-                   last_login_ip, failed_attempts, locked_until
+            SELECT id, username, role, totp_enabled, face_login_enabled,
+                   last_login_at, last_login_ip, failed_attempts, locked_until
             FROM users WHERE id = ?
             """,
             (user_id,),
@@ -1832,6 +2010,7 @@ def list_notifications(
     unread_only: bool = False,
     limit: int = 25,
     audience: str | None = None,
+    student_id: int | None = None,
 ):
     clauses = []
     params = []
@@ -1843,6 +2022,9 @@ def list_notifications(
         else:
             clauses.append("audience = ?")
             params.append(audience)
+    if student_id is not None:
+        clauses.append("student_id = ?")
+        params.append(student_id)
     query = "SELECT * FROM notifications"
     if clauses:
         query += " WHERE " + " AND ".join(clauses)
@@ -2237,6 +2419,56 @@ def get_student_attendance_history(
         row["permitted_exit"] = bool(row.get("permitted_exit"))
         row["manual_override"] = bool(row.get("manual_override"))
     return rows
+
+
+def get_student_summary(student_id: int):
+    """Attendance totals and subject breakdown for one student."""
+    history = get_student_attendance_history(student_id)
+    total = len(history)
+    present = sum(1 for r in history if r["status"] == "Present")
+    late = sum(1 for r in history if r["status"] == "Late")
+    absent = sum(1 for r in history if r["status"] == "Absent")
+    early = sum(1 for r in history if r["left_early"])
+
+    subjects = {}
+    for row in history:
+        key = (row["subject"], row["class_name"])
+        item = subjects.setdefault(
+            key,
+            {
+                "subject": row["subject"],
+                "class_name": row["class_name"],
+                "sessions": 0,
+                "present": 0,
+                "late": 0,
+                "absent": 0,
+            },
+        )
+        item["sessions"] += 1
+        if row["status"] in ("Present", "Late"):
+            item["present" if row["status"] == "Present" else "late"] += 1
+        else:
+            item["absent"] += 1
+
+    subject_rows = []
+    for item in subjects.values():
+        attended = item["present"] + item["late"]
+        item["attendance_pct"] = (
+            round((attended / item["sessions"]) * 100, 1) if item["sessions"] else 0.0
+        )
+        subject_rows.append(item)
+    subject_rows.sort(key=lambda r: (r["subject"], r["class_name"]))
+
+    attended = present + late
+    return {
+        "total": total,
+        "present": present,
+        "late": late,
+        "absent": absent,
+        "left_early": early,
+        "attendance_pct": round((attended / total) * 100, 1) if total else 0.0,
+        "subjects": subject_rows,
+    }
 
 
 def get_subject_summaries(start_date: str | None = None, end_date: str | None = None):

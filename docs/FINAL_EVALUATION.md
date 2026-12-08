@@ -20,8 +20,8 @@ screenshots to capture, and the questions an examiner is likely to ask.
 
 | Time | Show | Say |
 |---|---|---|
-| 0:00 | Login page | "Access is role-based. Passwords are PBKDF2 hashes; repeated failures lock the account." |
-| 0:45 | Security page | "Optional TOTP 2FA. Login attempts and an audit trail are recorded. Face photos are encrypted at rest." |
+| 0:00 | Login page | "Access is role-based. Passwords are PBKDF2 hashes; repeated failures lock the account. Admin/teacher can also use face login." |
+| 0:45 | Security page | "Optional TOTP 2FA and staff face-login enrollment. Login attempts and an audit trail are recorded. Face photos are encrypted at rest." |
 | 1:30 | Privacy page | "Consent and guardian contact are captured at registration. Withdrawal deletes the biometric gallery but keeps attendance history." |
 | 2:30 | Registration | Register a student with 8 photos and a guardian email. "Photos are encrypted immediately." |
 | 4:00 | Recognition page | Build the model, show the accuracy check. |
@@ -29,8 +29,10 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 5:45 | Attendance / Exit alerts | Start a session; mark a late arrival; let a student leave to trigger an exit alert; bring them back to show Return detection. |
 | 7:00 | Teacher Dashboard | Live occupancy, attendance chart, activity timeline, unread alerts. |
 | 8:00 | Notifications | Teacher alerts, parent messages (late / absent / left early), generate a daily summary. |
-| 8:45 | Analytics and Reports | Subject/daily/monthly tables; download CSV, Excel and PDF. |
-| 9:30 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
+| 8:30 | Analytics and Reports | Subject/daily/monthly tables; download CSV, Excel and PDF. |
+| 9:00 | Student Dashboard | Sign in as a student account (or preview one): own attendance %, subjects, history, downloads and messages. |
+| 9:20 | Face login | Log out, sign in from the **Face login** tab with an enrolled admin/teacher face; note 2FA still applies. |
+| 9:40 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
 
@@ -38,7 +40,7 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 
 | File | Page | What must be visible |
 |---|---|---|
-| `01_login.png` | `/` (logged out) | Login form and first-run hint |
+| `01_login.png` | `/` (logged out) | Password login and Face login tabs, first-run hint |
 | `02_registration.png` | `/` | Student details, consent checkbox, guardian fields, captured photos |
 | `03_recognition_model.png` | `/Phase2_Recognition` | Build model result and accuracy |
 | `04_live_recognition.png` | `/Phase3_Live_Recognition` | Two faces with names/boxes, unknown face alert |
@@ -46,10 +48,12 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 | `06_exit_alerts.png` | `/Phase6_ExitAlerts` | Exit alert, return, permitted exit, left early |
 | `07_dashboard.png` | `/Teacher_Dashboard` | Occupancy metrics, chart, timeline |
 | `08_analytics.png` | `/Analytics` | Subject/daily/monthly tables and download buttons |
-| `09_security.png` | `/Security` | 2FA setup, encryption status, audit log |
+| `09_security.png` | `/Security` | 2FA setup, face-login enrollment, encryption status, audit log |
 | `10_privacy.png` | `/Privacy` | Consent register and withdrawal controls |
 | `11_notifications.png` | `/Notifications` | Parent and student messages, daily summary |
 | `12_reports_pdf.png` | `/Phase7_Report` | PDF download and corrected attendance |
+| `13_student_dashboard.png` | `/Student_Dashboard` | Student overview, subjects, history and download buttons |
+| `14_face_login.png` | `/` (logged out) | Face login tab with camera and sign-in button |
 
 Tip: on Windows press **Win + Shift + S** for a region screenshot, then paste
 into Paint and save as PNG. Do not include real student photos in the report if
@@ -91,6 +95,17 @@ A: Failed attempts are stored in `login_attempts`. After `MAX_LOGIN_ATTEMPTS`
 inside `LOGIN_WINDOW_MINUTES`, `locked_until` blocks login for `LOCK_MINUTES`.
 `reset_login.py` (or an admin password reset) clears the lock.
 
+**Q: How does staff face login work?**
+A: Admin/teacher accounts enroll at least 3 photos on the Security page. A small
+separate LBPH model (`data/staff_lbph_model.yml`) maps a face to an account.
+A match still requires `face_login_enabled` and, if enabled, a TOTP code. Staff
+photos are encrypted and the password fallback always remains.
+
+**Q: How do students log in?**
+A: An admin creates a `student` account on Manage Students and links it to one
+student record. Students can only open the Student Dashboard, which filters every
+query by their linked `student_id`, so one student cannot see another's data.
+
 **Q: What is not production-ready?**
 A: HTTP is local-only; the encryption key is stored on the same laptop; MySQL is
 prepared but not executed here; alerts only run while a scan is active; LBPH is
@@ -98,9 +113,9 @@ less robust than deep-learning embeddings in poor light.
 
 **Q: How is the project tested?**
 A: `pytest` covers lockout/2FA, audit logging, consent/withdrawal, parent
-notifications (late, absent, left early), daily summary counts and occupancy.
-Streamlit `AppTest` smoke-tests all 12 pages, and `check_model.py` validates
-recognition accuracy.
+notifications (late, absent, left early), daily summary counts, occupancy,
+student accounts/summary and staff face-login rows. Streamlit `AppTest`
+smoke-tests all 13 pages, and `check_model.py` validates recognition accuracy.
 
 ## 5. Known limitations to state honestly
 
@@ -114,11 +129,12 @@ recognition accuracy.
 
 ## 6. Final checklist
 
-- [ ] All 12 pages open without errors.
+- [ ] All 13 pages open without errors.
 - [ ] `pytest` passes.
 - [ ] `check_model.py` accuracy reported.
 - [ ] Backup created and listed.
 - [ ] Login, 2FA, consent, notifications demonstrated.
+- [ ] Student dashboard and staff face login demonstrated.
 - [ ] PDF, Excel and CSV downloaded; present/absent lists checked.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.

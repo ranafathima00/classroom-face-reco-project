@@ -18,7 +18,7 @@ from database import (
 from recognition import model_status
 
 
-user = require_login()
+user = require_login(roles=["admin", "teacher"])
 
 st.title("Manage Students")
 st.caption("Review registered students. Delete broken entries before re-registering.")
@@ -101,11 +101,24 @@ else:
     with st.form("create_user_form"):
         new_username = st.text_input("New username")
         new_password = st.text_input("New password (min 4 characters)", type="password")
-        new_role = st.selectbox("Role", ["teacher", "admin"])
+        new_role = st.selectbox("Role", ["teacher", "admin", "student"])
+        new_student_id = None
+        if new_role == "student":
+            student_labels = {
+                f"{(r['student_code'] or r['roll_number'])} - {r['name']} ({r['class_name']})": r["id"]
+                for r in rows
+            }
+            linked = st.selectbox("Linked student", list(student_labels.keys()))
+            new_student_id = student_labels[linked]
         created = st.form_submit_button("Create account")
     if created:
         try:
-            create_user(new_username, new_password, new_role)
+            create_user(
+                new_username,
+                new_password,
+                new_role,
+                student_id=new_student_id,
+            )
             st.success(f"Account '{new_username}' created as {new_role}.")
             st.rerun()
         except Exception as exc:

@@ -1,4 +1,4 @@
-"""Local login for the Streamlit app (admin / teacher).
+"""Local login for the Streamlit app (admin / teacher / student).
 
 Security features (Phase 7):
 - Passwords are stored as PBKDF2 hashes in ``database.py``.
@@ -12,15 +12,77 @@ Default first-run account:
     password: admin123
 """
 
+import cv2
+import numpy as np
 import streamlit as st
+from PIL import Image
 
 from database import (
     attempt_login,
     ensure_default_admin,
+    get_user,
     init_db,
     record_successful_login,
     verify_totp,
 )
+from staff_auth import FaceLoginError, recognize_staff_frame, staff_model_status
+
+
+def _pil_to_bgr(uploaded_file) -> np.ndarray:
+    pil_image = Image.open(uploaded_file).convert("RGB")
+    return cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
+
+
+def _face_login_screen() -> None:
+    """Passwordless login for enrolled admin/teacher faces."""
+    ready, status = staff_model_status()
+    if not ready:
+        st.info(
+            "Face login is not available yet. Sign in with a password, then "
+            "enroll your face on the Security page."
+        )
+        return
+
+    st.caption(
+        "Look at the camera and take one photo. Face login works only for "
+        "admin/teacher accounts that enabled it."
+    )
+    uploaded = st.camera_input("Face login photo", key="face_login_photo")
+    if uploaded is None:
+        return
+
+    frame = _pil_to_bgr(uploaded)
+    if not st.button("Sign in with face", type="primary"):
+        return
+
+    try:
+        result = recognize_staff_frame(frame)
+    except FaceLoginError as exc:
+        st.error(str(exc))
+        return
+
+    if not result.get("known"):
+        st.error(result.get("reason", "Face not recognised."))
+        return
+
+    account = get_user(result["user_id"])
+    if account is None or not account["face_login_enabled"]:
+        st.error("Face login is not enabled for this account.")
+        return
+    if account["role"] not in ("admin", "teacher"):
+        st.error("Face login is only available for admin and teacher accounts.")
+        return
+
+    if account["totp_enabled"]:
+        st.session_state["pending_2fa"] = {
+            "user_id": account["id"],
+            "username": account["username"],
+        }
+        st.rerun()
+
+    _start_session(
+        record_successful_login(account["id"], "face", "biometric")["user"]
+    )
 
 
 def _start_session(user: dict, suspicious: bool = False) -> None:
@@ -69,41 +131,50 @@ def _password_screen() -> None:
     if notice:
         st.warning(notice)
 
-    with st.form("login_form"):
-        username = st.text_input("Username")
-        password = st.text_input("Password", type="password")
-        submitted = st.form_submit_button("Sign in")
+    password_tab, face_tab = st.tabs(["Password login", "Face login"])
 
-    if not submitted:
-        return
+    with password_tab:
+        with st.form("login_form"):
+            username = st.text_input("Username")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Sign in")
 
-    if not username.strip() or not password.strip():
-        st.warning("Enter both username and password.")
-        return
+        if submitted:
+            if not username.strip() or not password.strip():
+                st.warning("Enter both username and password.")
+                return
 
-    result = attempt_login(username, password, ip="local", user_agent="streamlit")
+            result = attempt_login(
+                username, password, ip="local", user_agent="streamlit"
+            )
 
-    if result["status"] == "totp_required":
-        st.session_state["pending_2fa"] = {
-            "user_id": result["user_id"],
-            "username": result["username"],
-        }
-        st.rerun()
-    elif result["status"] == "ok":
-        _start_session(result["user"], result.get("suspicious", False))
-    elif result["status"] == "locked":
-        st.error(
-            f"Too many failed attempts. This account is locked until "
-            f"**{result['locked_until']}**. Ask another admin to reset it with "
-            "`reset_login.py`."
-        )
-    else:
-        left = result.get("attempts_left")
-        extra = f" {left} attempt(s) left before a temporary lock." if left else ""
-        st.error(
-            "Wrong username or password. Use **admin / admin123**, "
-            "or run `reset_login.py` in the project folder to reset it." + extra
-        )
+            if result["status"] == "totp_required":
+                st.session_state["pending_2fa"] = {
+                    "user_id": result["user_id"],
+                    "username": result["username"],
+                }
+                st.rerun()
+            elif result["status"] == "ok":
+                _start_session(result["user"], result.get("suspicious", False))
+            elif result["status"] == "locked":
+                st.error(
+                    f"Too many failed attempts. This account is locked until "
+                    f"**{result['locked_until']}**. Ask another admin to reset it "
+                    "with `reset_login.py`."
+                )
+            else:
+                left = result.get("attempts_left")
+                extra = (
+                    f" {left} attempt(s) left before a temporary lock." if left else ""
+                )
+                st.error(
+                    "Wrong username or password. Use **admin / admin123**, "
+                    "or run `reset_login.py` in the project folder to reset it."
+                    + extra
+                )
+
+    with face_tab:
+        _face_login_screen()
 
 
 def require_login(roles: list[str] | None = None):
@@ -127,8 +198,15 @@ def require_login(roles: list[str] | None = None):
     from database import count_unread_notifications
 
     with st.sidebar:
-        st.caption(f"Signed in as **{user['username']}** ({user['role']})")
-        unread = count_unread_notifications()
+        if user["role"] == "student":
+            st.caption(
+                f"Signed in as **{user['username']}** (student). "
+                "Open **Student Dashboard** from the sidebar."
+            )
+            unread = count_unread_notifications(audience="student")
+        else:
+            st.caption(f"Signed in as **{user['username']}** ({user['role']})")
+            unread = count_unread_notifications()
         if unread:
             st.caption(f"🔔 {unread} unread alert(s)")
         if st.button("Log out"):

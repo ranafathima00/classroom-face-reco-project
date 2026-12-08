@@ -52,7 +52,7 @@ def play_beep():
         pass
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Phase 6 - Attendance + Exit Alerts")
 st.caption("Marks attendance and alerts when a present student goes missing.")

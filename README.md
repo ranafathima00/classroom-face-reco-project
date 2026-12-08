@@ -291,12 +291,16 @@ New pages in the sidebar:
 - **Analytics** - overall, subject-wise, daily and monthly attendance with
   date filters and CSV/Excel/PDF download.
 - **Manage Students** - admin-only edit of name, roll number, student ID and
-  class, plus delete and login-account management (create/delete admin and
-  teacher accounts).
+  class, plus delete and login-account management (create/delete admin, teacher
+  and student accounts).
+- **Student Dashboard** - personal attendance portal for a student account (see
+  section 5f). Teachers/admins can preview any student from the same page.
 
 **Login:** the first run creates `admin / admin123`. All pages require login.
 Change the default password by creating a new admin account, then deleting the
-default one. Accounts are stored hashed (PBKDF2) in the `users` table.
+default one. Accounts are stored hashed (PBKDF2) in the `users` table. Roles are
+`admin`, `teacher` and `student`; student accounts are linked to a student
+record and can only open the Student Dashboard.
 
 **PDF/Excel:** `reports_pdf.py` uses `reportlab` and `reports_excel.py` uses
 `openpyxl`. Phase 7 offers session, present-list, absent-list and overall
@@ -319,7 +323,11 @@ These phases are implemented and tested on the SQLite backend.
 
 ### Phase 7 - Security (`pages/8_Security.py`)
 
-- Password login with PBKDF2 hashes and role checks (admin / teacher).
+- Password login with PBKDF2 hashes and role checks (admin / teacher / student).
+- Optional **face login (biometrics)** for admin/teacher accounts: enroll at
+  least `STAFF_MIN_FACES` (3) photos, train the staff face model, and then sign
+  in from the **Face login** tab. Password login always remains available.
+  TOTP 2FA, when enabled, is still asked for after a face match.
 - Account lockout after `MAX_LOGIN_ATTEMPTS` failures inside
   `LOGIN_WINDOW_MINUTES`; lock lasts `LOCK_MINUTES`.
 - Suspicious-login alerts for admins (new IP or lockout) in the notifications
@@ -397,6 +405,51 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
 | `LOCK_MINUTES` | `5` | Lockout duration |
 | `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | blank | Optional email delivery |
 | `ATTENDANCE_DB` | `data/attendance.db` | Test database override |
+| `STAFF_MIN_FACES` | `3` | Min face photos before staff face login can be enabled |
+| `STAFF_FACE_CONFIDENCE_MAX` | `65.0` | LBPH distance limit for a staff face match |
+
+---
+
+## 5f. Student dashboard and face login
+
+### Student dashboard (`pages/11_Student_Dashboard.py`)
+
+A student signs in with a normal account, but the role is `student` and the
+account is linked to one student record.
+
+1. As an admin/teacher, open **Manage Students → Login accounts**.
+2. Choose role **student**, pick the linked student, and create the account.
+   Each student can have only one login.
+3. The student signs in on the same login page and is sent straight to the
+   **Student Dashboard**.
+
+The dashboard shows only that student's own data:
+
+- Student ID, roll number and class.
+- Sessions, Present, Late, Absent, Left Early and attendance percentage.
+- Today's attendance, subject-wise attendance and full history.
+- CSV, Excel and PDF downloads of their history.
+- Their own messages (absent/late alerts sent to the student audience).
+
+Teachers and admins can open the same page and pick a student to preview, but
+this preview mode is read-only and is not shown to student accounts.
+
+### Face login for admin/teacher accounts (`staff_auth.py`)
+
+This is separate from student attendance recognition, so staff photos never
+affect class attendance marking.
+
+1. Sign in with a password and open **Security → Face login (biometrics)**.
+2. Take at least `STAFF_MIN_FACES` (default 3) enrollment photos.
+3. Click **Train staff face model**. This saves
+   `data/staff_lbph_model.yml` + `data/staff_lbph_labels.json` and enables face
+   login for the current account.
+4. On the login page use the **Face login** tab, take one photo and click
+   **Sign in with face**. If TOTP 2FA is enabled, the code is still required.
+
+Staff photos are stored in `data/staff_faces/` (encrypted with the same Fernet
+key), ignored by Git, and can be removed from the Security page. Face login is
+optional; password login always works as a fallback.
 
 ---
 
@@ -470,6 +523,8 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
 | Daily and monthly reports | Analytics |
 | Manual attendance correction | Phase 7 |
 | Admin and teacher login | `auth.py` + Manage Students |
+| Student accounts and dashboard | `auth.py` + `pages/11_Student_Dashboard.py` |
+| Face (biometric) login for staff | `staff_auth.py` + `auth.py` + Security page |
 | Classroom occupancy | Teacher Dashboard |
 | Two-factor authentication | Security page (`auth.py` + TOTP) |
 | Encrypted biometric storage | `biometrics.py` + Security page |
@@ -505,6 +560,11 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 12 pages.
 - Delete a test student in Manage Students and rebuild model.
 - On Security: enable 2FA, log out, confirm the code is required, then disable
   it. Check encryption status and the audit log.
+- On Security: enroll 3+ staff face photos, train the staff face model, log out,
+  then sign in from the **Face login** tab (and confirm 2FA is still asked for
+  when enabled).
+- Create a student login in Manage Students, sign in as that student, and
+  confirm the Student Dashboard shows only that student's data.
 - On Privacy: record consent, withdraw it for a test student, confirm the photos
   are deleted and the model needs rebuilding.
 - On Notifications: send a test parent message and generate a daily summary.

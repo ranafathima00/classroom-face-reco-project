@@ -18,7 +18,7 @@ from database import (
 )
 
 
-user = require_login()
+user = require_login(roles=["admin", "teacher"])
 
 st.title("Teacher Dashboard")
 st.caption("Occupancy, alerts and today's activity at a glance.")

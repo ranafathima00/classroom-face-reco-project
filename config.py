@@ -57,6 +57,13 @@ MYSQL_CONFIG = {
 MODEL_PATH = DATA_DIR / "lbph_model.yml"
 LABELS_PATH = DATA_DIR / "lbph_labels.json"
 
+# Staff (admin/teacher) face login files.
+STAFF_FACE_DIR = DATA_DIR / "staff_faces"
+STAFF_MODEL_PATH = DATA_DIR / "staff_lbph_model.yml"
+STAFF_LABELS_PATH = DATA_DIR / "staff_lbph_labels.json"
+STAFF_MIN_FACES = 3
+STAFF_FACE_CONFIDENCE_MAX = 65.0
+
 # LBPH gives a confidence number: LOWER is better.
 # Anything above this is labelled Unknown. Lower the number to be stricter.
 LBPH_CONFIDENCE_MAX = 70.0

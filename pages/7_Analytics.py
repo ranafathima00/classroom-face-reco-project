@@ -50,7 +50,7 @@ def download_pair(name: str, rows, title: str, subtitle: str = "") -> None:
     )
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Analytics - Subject, Daily and Monthly")
 st.caption("Attendance percentage grouped by subject, day and month.")

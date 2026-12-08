@@ -33,7 +33,7 @@ def pil_to_bgr(uploaded_file):
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-require_login()
+require_login(roles=["admin", "teacher"])
 
 st.title("Phase 4 - Class Attendance")
 st.caption("Set class timing, recognize students, and mark Present/Late/Absent.")

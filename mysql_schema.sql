@@ -98,14 +98,27 @@ CREATE TABLE IF NOT EXISTS users (
     username      VARCHAR(80) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     role          VARCHAR(10) NOT NULL DEFAULT 'teacher'
-                  CHECK (role IN ('admin','teacher')),
+                  CHECK (role IN ('admin','teacher','student')),
+    student_id    INT,
     created_at    VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
     totp_secret   VARCHAR(64),
     totp_enabled  TINYINT NOT NULL DEFAULT 0,
+    face_login_enabled TINYINT NOT NULL DEFAULT 0,
     last_login_at VARCHAR(19),
     last_login_ip VARCHAR(64),
     failed_attempts INT NOT NULL DEFAULT 0,
     locked_until  VARCHAR(19)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Face photos enrolled for admin/teacher face login
+CREATE TABLE IF NOT EXISTS staff_face_images (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    user_id     INT NOT NULL,
+    file_path   VARCHAR(255) NOT NULL UNIQUE,
+    captured_at VARCHAR(19) NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')),
+    KEY idx_staff_faces_user (user_id),
+    CONSTRAINT fk_staff_face_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS notifications (

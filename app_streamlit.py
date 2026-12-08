@@ -35,7 +35,9 @@ st.set_page_config(
 )
 
 init_db()
-require_login()
+_user = require_login()
+if _user["role"] == "student":
+    st.switch_page("pages/11_Student_Dashboard.py")
 
 
 @st.cache_resource

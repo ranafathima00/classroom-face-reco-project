@@ -21,7 +21,7 @@ from database import (
 )
 
 
-user = require_login()
+user = require_login(roles=["admin", "teacher"])
 
 st.title("Notifications")
 st.caption("Teacher alerts, guardian and student messages, and daily summaries.")

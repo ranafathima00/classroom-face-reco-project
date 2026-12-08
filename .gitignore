@@ -12,6 +12,9 @@ data/faces/*
 !data/faces/.gitkeep
 data/lbph_model.yml
 data/lbph_labels.json
+data/staff_faces/
+data/staff_lbph_model.yml
+data/staff_lbph_labels.json
 
 # Encryption key and backups contain biometric data - never commit
 data/face_key.key
