@@ -25,18 +25,25 @@ from database import (
     count_webauthn_credentials,
     delete_staff_faces,
     delete_webauthn_credentials,
+    detect_tampering,
     disable_totp,
     enable_totp,
+    forget_device,
+    get_attendance_ledger,
     get_user_security,
     list_audit_log,
+    list_db_changes,
+    list_known_devices,
     list_login_attempts,
     list_staff_faces,
     list_webauthn_credentials,
+    set_device_trusted,
     set_face_login,
     set_fingerprint_login,
     verify_totp,
     write_audit,
 )
+from permissions import can, permission_matrix, permissions_for
 from staff_auth import (
     delete_staff_face_files,
     get_detector,
@@ -347,6 +354,136 @@ st.caption(
     f"Key file: `{status['key_path']}`. Deleting the key and the photo folder "
     "permanently destroys the face gallery."
 )
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Role-based access control
+# ---------------------------------------------------------------------------
+st.subheader("Role-based access control (RBAC)")
+st.write(
+    "Every sensitive action is checked against a named permission. This is the "
+    "full matrix; your own role is highlighted in the caption below."
+)
+mine = permissions_for(user["role"])
+st.caption(
+    f"Your role **{user['role']}** has {len(mine)} permission(s): "
+    + ", ".join(sorted(mine))
+)
+st.dataframe(permission_matrix(), hide_index=True, width="stretch")
+
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Unknown device login detection
+# ---------------------------------------------------------------------------
+st.subheader("Login devices")
+st.write(
+    "The first time an account signs in from a browser/device it is remembered. "
+    "A later sign-in from a different device raises an **unknown device** alert "
+    "for admins."
+)
+device_rows = [
+    dict(row)
+    for row in list_known_devices(
+        user_id=None if is_admin else user["id"], limit=200
+    )
+]
+if device_rows:
+    display = [
+        {
+            "id": row["id"],
+            "user": row.get("username") or row["user_id"],
+            "device": (row["device_id"] or "")[:12],
+            "ip": row["ip"],
+            "trusted": "Yes" if row["trusted"] else "No",
+            "first_seen": row["first_seen"],
+            "last_seen": row["last_seen"],
+        }
+        for row in device_rows
+    ]
+    st.dataframe(display, hide_index=True, width="stretch")
+    if can(user, "manage_devices"):
+        labels = {
+            f"#{row['id']} {row.get('username') or row['user_id']} "
+            f"({(row['device_id'] or '')[:8]})": row
+            for row in device_rows
+        }
+        choice = st.selectbox("Manage device", list(labels.keys()), key="device_choice")
+        selected_device = labels[choice]
+        d1, d2 = st.columns(2)
+        if d1.button("Trust device"):
+            set_device_trusted(selected_device["id"], True, username=user["username"])
+            st.success("Device marked trusted.")
+            st.rerun()
+        if d2.button("Forget device"):
+            forget_device(selected_device["id"], username=user["username"])
+            st.success("Device removed. The next sign-in from it will alert again.")
+            st.rerun()
+    else:
+        st.caption("Only an admin can trust or forget devices.")
+else:
+    st.caption("No login devices recorded yet.")
+
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Tamper-proof attendance logs and database-change alerts
+# ---------------------------------------------------------------------------
+st.subheader("Tamper-proof attendance logs")
+st.write(
+    "Every attendance decision is appended to a SHA-256 hash chain. Changing a "
+    "stored record breaks the chain, so tampering is detectable even without a "
+    "backup. Raw database changes are also recorded by triggers."
+)
+if can(user, "verify_integrity"):
+    if st.button("Verify attendance integrity", type="primary"):
+        result = detect_tampering(create_alert=True, username=user["username"])
+        if result["ok"]:
+            st.success(
+                f"Integrity OK. {result['chain']['records']} hash-chain record(s) "
+                f"verified. {result['changes_last_24h']} raw database change(s) "
+                "logged in the last 24 hours."
+            )
+        else:
+            st.error("Integrity problem detected:")
+            for problem in result["problems"]:
+                st.write(f"- {problem}")
+        st.caption(f"Checked at {result['checked_at']}.")
+else:
+    st.caption("Only an admin can run the integrity check.")
+
+if is_admin:
+    with st.expander("Recent tamper-proof ledger records"):
+        ledger = [dict(row) for row in get_attendance_ledger(limit=100)]
+        if ledger:
+            st.dataframe(
+                [
+                    {
+                        "ledger_id": row["id"],
+                        "time": row["created_at"],
+                        "session": row["session_id"],
+                        "student": row["name"] or row["student_id"],
+                        "event": row["event"],
+                        "status": row["status"],
+                        "hash": (row["record_hash"] or "")[:16],
+                        "prev": (row["prev_hash"] or "")[:16],
+                    }
+                    for row in ledger
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+        else:
+            st.caption(
+                "No ledger records yet. Mark attendance to start the hash chain."
+            )
+    with st.expander("Raw database change log (trigger evidence)"):
+        changes = [dict(row) for row in list_db_changes(limit=100)]
+        if changes:
+            st.dataframe(changes, hide_index=True, width="stretch")
+        else:
+            st.caption("No database changes recorded yet.")
+
 st.divider()
 
 # ---------------------------------------------------------------------------

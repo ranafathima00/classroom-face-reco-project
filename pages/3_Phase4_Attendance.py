@@ -16,13 +16,19 @@ from PIL import Image
 from auth import require_login
 from database import (
     apply_manual_correction,
+    clear_offline_queue,
+    count_offline_queue,
     create_session,
     end_session,
     get_active_session,
+    list_offline_queue,
     list_session_attendance,
+    log_recognition_results,
     log_unknown_face,
     mark_seen,
     push_notification,
+    queue_offline_mark,
+    sync_offline_queue,
 )
 from face_capture import FaceCapture
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
@@ -33,7 +39,7 @@ def pil_to_bgr(uploaded_file):
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-require_login(roles=["admin", "teacher"])
+user = require_login(roles=["admin", "teacher"])
 
 st.title("Phase 4 - Class Attendance")
 st.caption("Set class timing, recognize students, and mark Present/Late/Absent.")
@@ -99,6 +105,9 @@ if mode == "Browser camera snapshot":
             st.error(str(exc))
             st.stop()
         st.image(draw_results(frame, results), channels="BGR")
+        log_recognition_results(
+            active["id"], results, username=user["username"]
+        )
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         unknown = [r for r in results if not r["known"]]
         if unknown:
@@ -115,8 +124,15 @@ if mode == "Browser camera snapshot":
                 messages.append(f"{info['name']} ({info['roll_number']}): {info['status']} at {now_str}")
         if messages:
             st.success("Marked: " + " | ".join(messages))
-        elif results:
-            st.info("Known students were already marked; last seen updated.")
+        if results:
+            with st.expander("Why these attendance decisions?"):
+                for r in results:
+                    decision = "Accepted" if r["known"] else "Rejected"
+                    st.write(
+                        f"**{r['name']}** — {decision} "
+                        f"(confidence {r['confidence']}, threshold {r['threshold']}). "
+                        f"{r['explanation']}"
+                    )
         else:
             st.warning("No faces detected.")
 
@@ -141,12 +157,18 @@ else:
                     worst = max(r["confidence"] for r in unknown)
                     if log_unknown_face(active["id"], worst):
                         msg_slot.warning("Unknown face detected and logged.")
+                first_this_frame = False
                 for r in results:
                     if not r["known"]:
                         continue
                     info = mark_seen(active["id"], r["roll_number"], now_str, int(active["late_limit_minutes"]), active["start_time"])
                     if info and info["first_time"]:
                         recent.append(f"{now_str} - {info['name']} ({info['roll_number']}) {info['status']}")
+                        first_this_frame = True
+                if first_this_frame:
+                    log_recognition_results(
+                        active["id"], results, username=user["username"]
+                    )
                 if recent:
                     msg_slot.success("New entries:\n" + "\n".join(recent[-10:]))
                 time.sleep(0.10)
@@ -167,11 +189,11 @@ if rows:
     if st.button("Apply manual mark", key="manual_mark"):
         try:
             if manual_status == "Absent":
-                apply_manual_correction(active["id"], selected, "Absent", "Manual mark by teacher")
+                apply_manual_correction(active["id"], selected, "Absent", "Manual mark by teacher", username=user["username"])
             else:
                 now_manual = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 mark_seen(active["id"], selected, now_manual, int(active["late_limit_minutes"]), active["start_time"])
-                apply_manual_correction(active["id"], selected, manual_status, "Manual mark by teacher")
+                apply_manual_correction(active["id"], selected, manual_status, "Manual mark by teacher", username=user["username"])
             st.success(f"{selected} marked {manual_status}.")
             st.rerun()
         except Exception as exc:
@@ -194,3 +216,52 @@ if rows:
     )
 else:
     st.warning("No students found for this class. Make sure the class name matches registered students.")
+
+# ---------------------------------------------------------------------------
+# Offline attendance mode
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("5. Offline attendance mode")
+st.caption(
+    "If the connection or camera server drops, save attendance marks locally "
+    "here. When the connection is back, press **Sync now** to apply them with "
+    "the normal Present/Late rules."
+)
+queued_count = count_offline_queue()
+q1, q2 = st.columns(2)
+q1.metric("Queued offline marks", queued_count)
+q2.metric("Server connection", "Online")
+
+if rows:
+    with st.form("offline_mark_form"):
+        off_roll = st.selectbox("Student roll number", [r["roll_number"] for r in rows], key="offline_roll")
+        off_seen = st.text_input(
+            "Seen time (YYYY-MM-DD HH:MM:SS)",
+            value=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        if st.form_submit_button("Save mark offline"):
+            try:
+                datetime.strptime(off_seen, "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                st.error("Use the format YYYY-MM-DD HH:MM:SS.")
+            else:
+                queue_offline_mark(active["id"], off_roll, off_seen, "Present")
+                st.success(f"{off_roll} saved to the offline queue.")
+                st.rerun()
+
+    queue_rows = [dict(r) for r in list_offline_queue(include_synced=True, limit=100)]
+    if queue_rows:
+        st.dataframe(queue_rows, hide_index=True, width="stretch")
+        c1, c2 = st.columns(2)
+        if c1.button("Sync queued marks now", type="primary"):
+            result = sync_offline_queue(username=user["username"])
+            st.success(
+                f"Synced {result['synced']} mark(s), {result['failed']} failed."
+            )
+            st.rerun()
+        if c2.button("Clear synced rows"):
+            removed = clear_offline_queue(username=user["username"])
+            st.success(f"Removed {removed} synced row(s).")
+            st.rerun()
+    else:
+        st.caption("The offline queue is empty.")

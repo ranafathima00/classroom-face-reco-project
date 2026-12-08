@@ -37,9 +37,14 @@ screenshots to capture, and the questions an examiner is likely to ask.
 | 8:00 | Notifications | Teacher alerts, parent messages (late / absent / left early), generate a daily summary. |
 | 8:30 | Analytics and Reports | Subject/daily/monthly tables; download CSV, Excel and PDF. |
 | 9:00 | Student Dashboard | Sign in as a student account (or preview one): own attendance %, subjects, history, downloads and messages. |
+| 9:00 | Explainable AI | On Phase 3 or 4 show the "Why these decisions?" panel: confidence, threshold, reason and plain-language explanation for accepted and rejected faces. |
+| 9:05 | AI monitoring and fairness | On Analytics show acceptance rate, accepted/rejected confidence, the per-class fairness gap, and the explainability table. |
+| 9:10 | Tamper-proof logs | On Security click **Verify attendance integrity**; show the SHA-256 hash chain and the raw database-change log. Explain that editing a row breaks the chain. |
+| 9:15 | Unknown device / emergency | On Security show the login-device list. On Notifications raise a Fire alert and show the red sidebar banner on another page, then resolve it. |
 | 9:20 | Face login | Log out, sign in from the **Face login** tab with an enrolled admin/teacher face; note 2FA still applies. |
 | 9:30 | Fingerprint login | Open **http://localhost:8501**, go to the **Fingerprint login** tab, enter the username, click **Sign in with fingerprint** and touch the sensor. Show that the server verifies the signature and updates the sign counter. |
 | 9:40 | Installable app (PWA) | Show the installed **Classroom Attendance** app opening in its own window (no address bar). Explain the manifest and service worker. |
+| 9:40 | Offline mode | On Phase 4 save an offline mark, then click **Sync now** and show it applied with Present/Late rules. |
 | 9:40 | Backup and tests | Show `backup.py list` and the passing pytest output. "Recovery is one command." |
 
 ## 3. Screenshots to capture
@@ -63,6 +68,11 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 | `13_student_dashboard.png` | `/Student_Dashboard` | Student overview, subjects, history and download buttons |
 | `14_face_login.png` | `/` (logged out) | Face login tab with camera and sign-in button |
 | `15_fingerprint_login.png` | `/` (logged out) | Fingerprint login tab with the fingerprint button |
+| `16_rbac_matrix.png` | `/Security` | Role/permission matrix and device list |
+| `17_integrity.png` | `/Security` | Hash-chain verify result and database-change log |
+| `18_ai_monitoring.png` | `/Analytics` | AI performance metrics, fairness table, explainability table |
+| `19_emergency.png` | `/Notifications` | Raise/resolve emergency form and active alert banner |
+| `20_offline_mode.png` | `/Phase4_Attendance` | Offline queue, sync button, queued rows |
 
 Tip: on Windows press **Win + Shift + S** for a region screenshot, then paste
 into Paint and save as PNG. Do not include real student photos in the report if
@@ -142,6 +152,45 @@ registration tags into Streamlit's index page. The browser therefore offers
 **Install app**, and the installed window runs standalone. The same code, database
 and fingerprint flow are reused; only the launch layer changes.
 
+**Q: How do you prove attendance records were not tampered with?**
+A: Every attendance decision is appended to `attendance_ledger` as a SHA-256 hash
+chain: each row stores the previous row's hash plus a hash of its own contents.
+`verify_attendance_chain()` recomputes the whole chain, so editing a stored row or
+a ledger record breaks it. `detect_tampering()` also flags attendance rows that
+changed without a ledger entry, and SQLite triggers record every raw
+INSERT/UPDATE/DELETE in `db_change_log` as extra evidence.
+
+**Q: How does the system explain why a face was accepted or rejected?**
+A: Each recognition result carries `confidence`, `threshold`, `reason` and a
+plain-language `explanation`, saved in `recognition_events`. The UI shows, for
+example, "confidence 82 is above the threshold 70" or "two students matched
+almost equally, so the system refused to guess". Analytics aggregates the same
+data into acceptance rate and average confidence.
+
+**Q: How do you check the model is fair across classes?**
+A: The fairness report groups `recognition_events` by class and compares each
+class's acceptance rate with the overall rate (`gap_vs_overall`). A large negative
+gap means that class is rejected more often, usually from lighting or photo
+quality, so the fix is better registration photos rather than ignoring it.
+
+**Q: What happens when the connection drops during class?**
+A: **Offline attendance mode** queues the mark in `offline_attendance_queue`.
+When the connection is back, **Sync now** replays the queue through the normal
+`mark_seen` Present/Late rules. Rows that cannot be applied keep an error message
+so nothing is silently lost.
+
+**Q: How is an unknown device detected?**
+A: On each successful sign-in the app hashes the browser User-Agent into a
+`device_id` and stores it per account in `known_devices`. A sign-in from a new
+device raises an `UNKNOWN_DEVICE` admin alert, and a new IP raises
+`SUSPICIOUS_LOGIN`. An admin can trust or forget a device on the Security page.
+
+**Q: How does the emergency alert reach everyone?**
+A: `trigger_emergency()` writes an `emergency_alerts` row and notifications for
+admins, teachers and students. While any alert is active, `require_login()` shows
+a red banner in the sidebar on every page. A teacher/admin resolves it, which is
+also written to the audit log.
+
 ## 5. Known limitations to state honestly
 
 - CPU LBPH accuracy depends on lighting and photo quality.
@@ -164,5 +213,10 @@ and fingerprint flow are reused; only the launch layer changes.
 - [ ] Student dashboard, staff face login and fingerprint login demonstrated.
 - [ ] Installed PWA opens in its own window.
 - [ ] PDF, Excel and CSV downloaded; present/absent lists checked.
+- [ ] RBAC matrix, unknown-device list and integrity check demonstrated.
+- [ ] Emergency alert raised, sidebar banner shown, then resolved.
+- [ ] AI performance, fairness and explainability tables populated.
+- [ ] Offline mark queued and synced.
+- [ ] Automatic retention check and privacy summary shown.
 - [ ] Architecture diagram included in the report.
 - [ ] Screenshots saved in `docs/screenshots/`.

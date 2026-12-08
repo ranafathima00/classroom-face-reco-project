@@ -12,19 +12,25 @@ import streamlit as st
 from auth import require_login
 from config import SMTP_HOST
 from database import (
+    EMERGENCY_TYPES,
+    count_active_emergencies,
     generate_daily_summary,
+    list_emergency_alerts,
     list_notifications,
     list_students,
     mark_notifications_read,
     push_parent_notification,
     push_student_notification,
+    resolve_emergency,
+    trigger_emergency,
 )
+from permissions import can
 
 
 user = require_login(roles=["admin", "teacher"])
 
 st.title("Notifications")
-st.caption("Teacher alerts, guardian and student messages, and daily summaries.")
+st.caption("Emergency alerts, teacher alerts, guardian and student messages, and daily summaries.")
 
 if SMTP_HOST:
     st.success(f"Email delivery is configured via {SMTP_HOST}.")
@@ -35,9 +41,63 @@ else:
         "to enable sending."
     )
 
-teacher_tab, parent_tab, student_tab, summary_tab = st.tabs(
-    ["Teacher alerts", "Parent messages", "Student messages", "Daily summary"]
+emergency_tab, teacher_tab, parent_tab, student_tab, summary_tab = st.tabs(
+    [
+        "🚨 Emergency alerts",
+        "Teacher alerts",
+        "Parent messages",
+        "Student messages",
+        "Daily summary",
+    ]
 )
+
+# ---------------------------------------------------------------------------
+# Emergency classroom alerts
+# ---------------------------------------------------------------------------
+with emergency_tab:
+    active_count = count_active_emergencies()
+    if active_count:
+        st.error(f"{active_count} active emergency alert(s). Everyone sees this in the sidebar.")
+    else:
+        st.success("No active emergency alerts.")
+
+    alerts = [dict(row) for row in list_emergency_alerts(limit=50)]
+    if alerts:
+        st.dataframe(alerts, hide_index=True, width="stretch")
+
+        for alert in [a for a in alerts if a["status"] == "active"]:
+            if can(user, "resolve_emergency") and st.button(
+                f"Mark #{alert['id']} resolved", key=f"resolve_emergency_{alert['id']}"
+            ):
+                resolve_emergency(alert["id"], resolved_by=user["username"])
+                st.success(f"Emergency #{alert['id']} resolved.")
+                st.rerun()
+    else:
+        st.caption("No emergency alerts have been raised yet.")
+
+    st.subheader("Raise an emergency")
+    if not can(user, "raise_emergency"):
+        st.caption("Your role cannot raise an emergency alert.")
+    else:
+        with st.form("raise_emergency_form"):
+            alert_type = st.selectbox("Type", EMERGENCY_TYPES)
+            location = st.text_input("Location", value="Classroom")
+            message = st.text_area(
+                "Message shown to everyone",
+                value="Emergency in the classroom. Follow the teacher's instructions.",
+            )
+            if st.form_submit_button("Raise emergency alert", type="primary"):
+                alert_id = trigger_emergency(
+                    alert_type,
+                    message.strip(),
+                    raised_by=user["username"],
+                    location=location.strip(),
+                )
+                st.success(
+                    f"Emergency #{alert_id} raised. It is now shown to admins, "
+                    "teachers and students."
+                )
+                st.rerun()
 
 # ---------------------------------------------------------------------------
 # Teacher alerts

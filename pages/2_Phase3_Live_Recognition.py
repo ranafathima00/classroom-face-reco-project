@@ -14,7 +14,7 @@ import streamlit as st
 from PIL import Image
 
 from auth import require_login
-from database import log_unknown_face, push_notification
+from database import log_recognition_results, log_unknown_face, push_notification
 from face_capture import FaceCapture
 from recognition import RecognitionError, draw_results, model_status, recognize_frame
 
@@ -24,7 +24,7 @@ def pil_to_bgr(uploaded_file):
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
-require_login(roles=["admin", "teacher"])
+user = require_login(roles=["admin", "teacher"])
 
 st.title("Phase 3 - Live Multi-Face Recognition")
 st.caption("Recognizes several students at once. Known = green, Unknown = red.")
@@ -57,6 +57,7 @@ if mode == "Browser camera snapshot":
             st.stop()
 
         st.image(draw_results(frame, results), channels="BGR", caption="Recognition result")
+        log_recognition_results(None, results, username=user["username"])
         unknown = [r for r in results if not r["known"]]
         if unknown:
             if log_unknown_face(None, max(r["confidence"] for r in unknown)):
@@ -72,13 +73,22 @@ if mode == "Browser camera snapshot":
                         "Roll No": r["roll_number"],
                         "Class": r["class_name"],
                         "Confidence (lower=better)": r["confidence"],
+                        "Threshold": r["threshold"],
                         "Status": "Known" if r["known"] else "Unknown",
+                        "Why": r["reason"],
                     }
                     for r in results
                 ],
                 hide_index=True,
                 width="stretch",
             )
+            if results:
+                with st.expander("Explainable AI: why each face was accepted/rejected"):
+                    for r in results:
+                        decision = "Accepted" if r["known"] else "Rejected"
+                        st.write(
+                            f"**{r['name']}** — {decision}. {r['explanation']}"
+                        )
 
 else:
     st.info(
@@ -134,6 +144,9 @@ else:
                     )
                 else:
                     table_slot.warning("No faces detected in this frame.")
+
+                if results and frame_no % 30 == 0:
+                    log_recognition_results(None, results, username=user["username"])
 
                 time.sleep(0.10)
 

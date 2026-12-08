@@ -311,3 +311,165 @@ def test_pwa_manifest_and_shell():
     assert "/manifest.webmanifest" in html
     assert "/sw.js" in html
     assert html.count("</head>") == 1
+
+
+# ---------------------------------------------------------------------------
+# Advanced features: emergency, devices, integrity, AI monitoring, offline,
+# retention, privacy, RBAC and database-change evidence.
+# ---------------------------------------------------------------------------
+def test_emergency_alert_flow():
+    before = db.count_active_emergencies()
+    alert_id = db.trigger_emergency(
+        "Fire", "Smoke in the corridor", raised_by="pytest", location="Lab 1"
+    )
+    assert db.count_active_emergencies() == before + 1
+    active = [dict(r) for r in db.list_emergency_alerts(active_only=True)]
+    assert any(r["id"] == alert_id and r["alert_type"] == "Fire" for r in active)
+    admin_alerts = [
+        r["event_type"] for r in db.list_notifications(audience="admin", limit=50)
+    ]
+    assert "EMERGENCY" in admin_alerts
+    assert db.resolve_emergency(alert_id, resolved_by="pytest") is True
+    assert db.resolve_emergency(alert_id, resolved_by="pytest") is False
+    assert db.count_active_emergencies() == before
+
+
+def test_unknown_device_detection():
+    db.create_user("deviceuser", "pass1", "teacher")
+    user = next(u for u in db.list_users() if u["username"] == "deviceuser")
+    first = db.register_login_device(user["id"], "device-aaa", "10.0.0.1", "Browser A")
+    assert first["first"] is True and first["new"] is False
+    again = db.register_login_device(user["id"], "device-aaa", "10.0.0.2", "Browser A")
+    assert again["new"] is False
+    second = db.register_login_device(user["id"], "device-bbb", "10.0.0.3", "Browser B")
+    assert second["new"] is True
+
+    result = db.record_successful_login(user["id"], "10.0.0.9", "Brand New Browser")
+    assert result["status"] == "ok"
+    assert result["suspicious"] is True
+    alert_types = [
+        r["event_type"] for r in db.list_notifications(audience="admin", limit=100)
+    ]
+    assert "UNKNOWN_DEVICE" in alert_types
+    devices = [dict(r) for r in db.list_known_devices(user_id=user["id"])]
+    assert len(devices) >= 3
+    assert db.forget_device(devices[0]["id"], username="pytest") is True
+
+
+def test_hash_chain_and_tamper_detection():
+    sid = _student("T900", "Chain Student", klass="CHAIN-CLASS")
+    session_id = db.create_session(
+        "Chain", "CHAIN-CLASS", "2026-04-01 09:00:00", "2026-04-01 10:00:00", 5
+    )
+    db.mark_seen(session_id, "T900", "2026-04-01 09:01:00", 5, "2026-04-01 09:00:00")
+
+    chain = db.verify_attendance_chain()
+    assert chain["ok"] is True
+    assert chain["records"] >= 1
+    assert db.detect_tampering()["ok"] is True
+
+    # Simulate someone editing the attendance table directly (outside the app).
+    with db.db_connection() as conn:
+        row = conn.execute(
+            "SELECT a.id, a.status FROM attendance a WHERE a.session_id = ?",
+            (session_id,),
+        ).fetchone()
+        original_status = row["status"]
+        conn.execute(
+            "UPDATE attendance SET status = 'Absent' WHERE id = ?", (row["id"],)
+        )
+
+    tampered = db.detect_tampering()
+    assert tampered["ok"] is False
+    assert tampered["mismatched_rows"]
+
+    with db.db_connection() as conn:
+        conn.execute(
+            "UPDATE attendance SET status = ? WHERE id = ?",
+            (original_status, row["id"]),
+        )
+    assert db.detect_tampering()["ok"] is True
+
+    # Simulate editing a ledger record after it was written.
+    with db.db_connection() as conn:
+        ledger = conn.execute(
+            "SELECT id, record_hash FROM attendance_ledger ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        conn.execute(
+            "UPDATE attendance_ledger SET record_hash = 'deadbeef' WHERE id = ?",
+            (ledger["id"],),
+        )
+    assert db.verify_attendance_chain()["ok"] is False
+    with db.db_connection() as conn:
+        conn.execute(
+            "UPDATE attendance_ledger SET record_hash = ? WHERE id = ?",
+            (ledger["record_hash"], ledger["id"]),
+        )
+    assert db.verify_attendance_chain()["ok"] is True
+
+
+def test_recognition_performance_fairness_and_explainability():
+    db.log_recognition_event(
+        None, "Fair Child", 32.0, 70.0, True, "accepted",
+        "Matched clearly below threshold.", class_name="FAIR-A", username="pytest",
+    )
+    db.log_recognition_event(
+        None, "Unknown", 88.0, 70.0, False, "confidence too high",
+        "Rejected because confidence was above the threshold.",
+        class_name="FAIR-B", username="pytest",
+    )
+    performance = db.get_recognition_performance()
+    assert performance["total"] >= 2
+    assert performance["accepted"] >= 1
+    assert performance["rejected"] >= 1
+    fairness = {row["class_name"]: row for row in db.get_fairness_report()}
+    assert "FAIR-A" in fairness and "FAIR-B" in fairness
+    assert fairness["FAIR-A"]["accepted"] >= 1
+    recent = [dict(r) for r in db.get_recent_recognition_events(limit=20)]
+    assert any("threshold" in (r["explanation"] or "") for r in recent)
+
+
+def test_offline_attendance_queue_sync():
+    _student("T910", "Offline Kid", klass="OFFLINE-CLASS")
+    session_id = db.create_session(
+        "Offline", "OFFLINE-CLASS", "2026-05-01 09:00:00", "2026-05-01 10:00:00", 5
+    )
+    queued = db.queue_offline_mark(
+        session_id, "T910", "2026-05-01 09:03:00", "Present"
+    )
+    assert queued
+    assert db.count_offline_queue() >= 1
+    result = db.sync_offline_queue(username="pytest")
+    assert result["synced"] >= 1
+    rows = {r["roll_number"]: dict(r) for r in db.list_session_attendance(session_id)}
+    assert rows["T910"]["status"] == "Present"
+    assert db.count_offline_queue() == 0
+
+
+def test_retention_auto_purge_and_privacy_summary():
+    assert db.maybe_auto_purge_biometrics(0)["ran"] is False
+    first = db.maybe_auto_purge_biometrics(365)
+    assert first["ran"] is True
+    second = db.maybe_auto_purge_biometrics(365)
+    assert second["ran"] is False
+    summary = db.get_privacy_summary()
+    assert summary["unknown_images_stored"] == 0
+    assert "face_images" in summary and "students_with_biometrics" in summary
+
+
+def test_role_based_access_control():
+    import permissions
+
+    assert permissions.has_permission("admin", "manage_users") is True
+    assert permissions.has_permission("teacher", "manage_users") is False
+    assert permissions.has_permission("teacher", "mark_attendance") is True
+    assert permissions.has_permission("student", "mark_attendance") is False
+    assert permissions.permissions_for("student") == {"view_own_dashboard"}
+    matrix = permissions.permission_matrix()
+    assert any(row["permission"] == "verify_integrity" for row in matrix)
+
+
+def test_database_change_log_written_by_triggers():
+    _student("T920", "Audit Kid", klass="AUDIT-CLASS")
+    changes = [dict(r) for r in db.list_db_changes(limit=50, table_name="students")]
+    assert any(row["detail"] == "T920" for row in changes)

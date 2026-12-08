@@ -10,13 +10,18 @@ import streamlit as st
 from auth import require_login
 from config import RETENTION_DAYS
 from database import (
+    erase_all_face_biometrics,
     get_consent_overview,
+    get_privacy_summary,
+    get_retention_status,
     list_consent_events,
+    maybe_auto_purge_biometrics,
     purge_expired_biometrics,
     record_consent,
     update_student_contacts,
     withdraw_consent,
 )
+from permissions import can
 
 
 user = require_login(roles=["admin", "teacher"])
@@ -44,6 +49,28 @@ st.info(
     f"Retention policy: biometric photos are reviewed after **{RETENTION_DAYS} "
     "days** (configurable with `BIOMETRIC_RETENTION_DAYS`)."
 )
+
+# ---------------------------------------------------------------------------
+# Privacy-preserving face processing
+# ---------------------------------------------------------------------------
+privacy = get_privacy_summary()
+st.subheader("Privacy-preserving face processing")
+p1, p2, p3, p4 = st.columns(4)
+p1.metric("Students with photos", privacy["students_with_biometrics"])
+p2.metric("Student face photos", privacy["face_images"])
+p3.metric("Staff face photos", privacy["staff_faces"])
+p4.metric("Unknown-face images stored", privacy["unknown_images_stored"])
+st.write(
+    "All face detection and recognition runs on this laptop. Unknown faces are "
+    "logged as a count/confidence row only, never as saved images, and every "
+    "stored face crop is encrypted at rest. Withdrawing consent deletes the "
+    "photos and their database rows."
+)
+if privacy["unknown_faces_logged"]:
+    st.caption(
+        f"{privacy['unknown_faces_logged']} unknown-face event(s) recorded "
+        "without storing a photo."
+    )
 
 if overview:
     st.subheader("Consent register")
@@ -134,13 +161,35 @@ st.divider()
 # ---------------------------------------------------------------------------
 # Retention purge
 # ---------------------------------------------------------------------------
-st.subheader("Retention cleanup")
+st.subheader("Automatic biometric deletion")
 if not is_admin:
-    st.caption("Only an admin can run the retention cleanup.")
+    st.caption("Only an admin can change retention cleanup.")
 else:
+    retention = get_retention_status(RETENTION_DAYS)
+    r1, r2 = st.columns(2)
+    r1.metric("Policy", f"{retention['retention_days']} days")
+    r2.metric("Last automatic run", retention["last_run"] or "Never")
     st.write(
-        "Deletes photos for consents older than the retention period. "
-        "Run this during a maintenance window, then rebuild the model."
+        "The app checks the retention policy automatically once per day and "
+        "deletes expired face photos. You can also run it now."
+    )
+    if st.button("Run automatic retention check now"):
+        result = maybe_auto_purge_biometrics(
+            int(RETENTION_DAYS), username=user["username"]
+        )
+        if not result["ran"]:
+            st.info(f"Cleanup skipped: {result['reason']}.")
+        elif result["deleted_students"]:
+            st.success(
+                f"Deleted biometrics for {result['deleted_students']} student(s). "
+                "Rebuild the recognition model afterwards."
+            )
+        else:
+            st.success("No expired consents found. Nothing was deleted.")
+        st.rerun()
+
+    st.write(
+        "Or delete photos for consents older than a custom number of days:"
     )
     days = st.number_input(
         "Delete biometrics older than (days)",
@@ -160,6 +209,26 @@ else:
             st.warning("Rebuild the recognition model on the Recognition page.")
         else:
             st.success("No expired consents found. Nothing was deleted.")
+
+    st.divider()
+    st.subheader("Erase all stored face biometrics")
+    st.caption(
+        "Emergency privacy action: removes every student and staff face photo "
+        "and disables staff face login. Attendance history is kept."
+    )
+    if can(user, "erase_biometrics"):
+        with st.form("erase_all_biometrics"):
+            confirm = st.checkbox(
+                "I understand every stored face photo will be deleted."
+            )
+            if st.form_submit_button("Erase all face biometrics", disabled=not confirm):
+                result = erase_all_face_biometrics(username=user["username"])
+                st.success(
+                    f"Deleted {result['deleted_files']} photo(s); "
+                    f"{result['missing_files']} were already missing. "
+                    "Rebuild the recognition model before the next class."
+                )
+                st.rerun()
 
 st.divider()
 

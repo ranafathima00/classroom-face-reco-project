@@ -200,6 +200,13 @@ from the same Security section.
 | `class_sessions` | subject, class, start/end time, late limit, missing-alert minutes, breaks |
 | `attendance` | one row per student per class, status, first/last seen, time away, manual corrections |
 | `attendance_events` | timeline: entry, exit alert, return, permitted exit, breaks, class end, corrections |
+| `attendance_ledger` | tamper-proof SHA-256 hash chain for every attendance decision |
+| `recognition_events` | every face decision with confidence, threshold, reason and explanation (AI monitoring) |
+| `known_devices` | browsers/devices seen per account (unknown-device login detection) |
+| `emergency_alerts` | active/resolved classroom emergency alerts |
+| `offline_attendance_queue` | attendance marks saved offline, synced later |
+| `db_change_log` | raw INSERT/UPDATE/DELETE evidence written by SQLite triggers |
+| `app_settings` | small key/value store (retention timestamps, ledger anchor, alert throttling) |
 
 Important design choices:
 
@@ -511,6 +518,105 @@ optional; password login always works as a fallback.
 
 ---
 
+## 5g. Advanced security, privacy and AI features
+
+These features are built on top of the existing pages, so the demo flow and all
+13 pages stay the same. Each row below says where to see it.
+
+### Emergency classroom alert
+
+- **Notifications → 🚨 Emergency alerts** raises a Fire / Medical / Lockdown /
+  Evacuation / Security / Other alert with an optional location.
+- While any alert is **active**, a red banner appears in the **sidebar on every
+  page** for admins, teachers and students.
+- A teacher or admin marks it **resolved**; the emergency and its resolution are
+  also written to the audit log.
+
+### Unknown device login detection
+
+- Each account remembers the browser/device it first signed in from
+  (`known_devices`, keyed by a hash of the User-Agent).
+- Signing in from a **new device** raises an `UNKNOWN_DEVICE` notification for
+  admins; a new IP still raises `SUSPICIOUS_LOGIN`.
+- **Security → Login devices** lists devices with first/last seen; an admin can
+  **Trust** or **Forget** a device. Forgetting it makes the next sign-in alert
+  again.
+
+### Tamper-proof attendance logs
+
+- Every attendance change (entry, return, exit alert, left early, permitted
+  exit, manual correction) is appended to `attendance_ledger` as a SHA-256
+  **hash chain**: each row hashes the previous hash plus its own contents.
+- **Security → Tamper-proof attendance logs → Verify attendance integrity**
+  recomputes the whole chain. Editing a stored row or a ledger record breaks the
+  chain and is reported.
+- `detect_tampering()` also flags attendance rows that changed without a ledger
+  entry and rows that disagree with the ledger.
+
+### Role-based access control (RBAC)
+
+- `permissions.py` defines a named permission matrix for `admin`, `teacher` and
+  `student` (for example `manage_users`, `mark_attendance`, `raise_emergency`,
+  `verify_integrity`, `erase_biometrics`).
+- Pages keep their existing `require_login(roles=[...])` checks and additionally
+  ask `can(user, "...")` before sensitive buttons.
+- **Security → Role-based access control** shows the full matrix and your own
+  permissions.
+
+### Biometric data auto-deletion
+
+- `maybe_auto_purge_biometrics()` runs the retention policy **at most once a
+  day**, automatically, when a user signs in.
+- **Privacy → Automatic biometric deletion** shows the policy, the last run, a
+  **Run now** button, and a manual "older than N days" cleanup.
+
+### AI model performance monitoring
+
+- **Analytics → AI model performance monitoring** shows total decisions,
+  accepted/rejected counts, acceptance rate and average confidence for accepted
+  vs rejected faces, for the selected date range.
+- Every decision is stored in `recognition_events`.
+
+### Explainable AI attendance decisions
+
+- Recognition results now include `confidence`, `threshold`, `reason` and a
+  plain-language `explanation`.
+- **Phase 3**, **Phase 4** and **Analytics** show *why* a face was accepted or
+  rejected (for example "confidence 82 is above the threshold 70" or "two
+  students matched almost equally, so the system refused to guess").
+
+### Offline attendance mode
+
+- **Phase 4 → Offline attendance mode** queues a mark in
+  `offline_attendance_queue` when the connection/camera server drops.
+- **Sync now** replays the queue through the normal `mark_seen` Present/Late
+  rules; failed rows keep their error so nothing is silently lost.
+
+### Privacy-preserving face processing
+
+- All detection and recognition run **on this laptop**; no cloud calls.
+- Unknown faces are logged as a count/confidence row only, **no image is saved**.
+- Stored face crops are encrypted at rest.
+- **Privacy → Privacy-preserving face processing** shows the counts and the
+  **Erase all stored face biometrics** panic button (admin only).
+
+### Fairness monitoring
+
+- **Analytics → Fairness monitoring across classes** shows acceptance/rejection
+  rates and average confidence per class, plus the gap versus the overall rate.
+- A large negative gap flags a class that is rejected more often, pointing to
+  lighting or photo-quality problems rather than bias in the model itself.
+
+### Tampering and database change alerts
+
+- SQLite **triggers** on `students`, `attendance` and `users` write every raw
+  INSERT/UPDATE/DELETE to `db_change_log`.
+- **Security** can show the raw change log next to the hash-chain ledger.
+- When `detect_tampering()` finds a problem it raises an admin notification
+  (throttled to once per 10 minutes) and writes a `TAMPER_DETECTED` audit entry.
+
+---
+
 ## 6. Common errors and fixes
 
 | Error |Fix|
@@ -595,6 +701,17 @@ optional; password login always works as a fallback.
 | Teacher alerts | Notifications page + Dashboard |
 | Daily summary | Notifications page (`generate_daily_summary()`) |
 | Live analytics and timeline | Teacher Dashboard |
+| Emergency classroom alert | Notifications page + sidebar banner |
+| Unknown device login detection | `database.py` known_devices + Security page |
+| Tamper-proof attendance logs | `attendance_ledger` + Security verify |
+| Role-based access control | `permissions.py` + Security page |
+| Biometric data auto-deletion | `maybe_auto_purge_biometrics()` + Privacy page |
+| AI model performance monitoring | Analytics + `recognition_events` |
+| Explainable AI decisions | Phase 3 / Phase 4 / Analytics |
+| Offline attendance mode | Phase 4 offline queue |
+| Privacy-preserving processing | Privacy page + `biometrics.py` |
+| Fairness monitoring | Analytics fairness report |
+| Tampering / DB change alerts | `db_change_log` triggers + Security page |
 | Backup and recovery | `backup.py` |
 | Automated tests | `tests/` (`pytest`) |
 | Architecture diagrams | `docs/ARCHITECTURE.md` |
@@ -626,4 +743,14 @@ optional; password login always works as a fallback.
 - On Privacy: record consent, withdraw it for a test student, confirm the photos
   are deleted and the model needs rebuilding.
 - On Notifications: send a test parent message and generate a daily summary.
-- Create a backup, then run `pytest -q` and confirm all tests pass.
+- On Notifications → Emergency alerts: raise a Fire alert and confirm the red
+  sidebar banner appears on another page; then resolve it.
+- On Security → Login devices: confirm this laptop is listed; forget it, sign in
+  again and check the admin receives an `UNKNOWN_DEVICE` alert.
+- On Security: click **Verify attendance integrity** and confirm the hash chain
+  is OK; check the raw database-change log.
+- On Analytics: run a scan, then confirm AI performance, fairness and the
+  explainability table fill in.
+- On Phase 4: save an offline mark and click **Sync now**; confirm it is applied.
+- On Privacy: run the automatic retention check and view the privacy summary.
+- Create a backup, then run `pytest -q` and confirm all 21 tests pass.

@@ -21,13 +21,17 @@ from PIL import Image
 
 from database import (
     attempt_login,
+    count_active_emergencies,
     ensure_default_admin,
     get_user,
     get_user_by_username,
     init_db,
+    list_emergency_alerts,
+    maybe_auto_purge_biometrics,
     record_successful_login,
     verify_totp,
 )
+from config import RETENTION_DAYS
 from staff_auth import FaceLoginError, recognize_staff_frame, staff_model_status
 from webauthn_auth import (
     FingerprintError,
@@ -40,6 +44,23 @@ from webauthn_auth import (
 def _pil_to_bgr(uploaded_file) -> np.ndarray:
     pil_image = Image.open(uploaded_file).convert("RGB")
     return cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
+
+
+def _client_context() -> tuple[str, str]:
+    """Best-effort IP and user agent for device login detection."""
+    ip = "local"
+    user_agent = "streamlit"
+    try:
+        headers = st.context.headers
+        user_agent = headers.get("User-Agent") or user_agent
+        forwarded = headers.get("X-Forwarded-For")
+        if forwarded:
+            ip = forwarded.split(",")[0].strip()
+        else:
+            ip = headers.get("Remote-Addr") or headers.get("X-Real-IP") or ip
+    except Exception:
+        pass
+    return ip, user_agent
 
 
 def _face_login_screen() -> None:
@@ -91,7 +112,9 @@ def _face_login_screen() -> None:
         return
 
     _start_session(
-        record_successful_login(account["id"], "face", "biometric")["user"]
+        record_successful_login(
+            account["id"], *_client_context()
+        )["user"]
     )
 
 
@@ -181,7 +204,9 @@ def _fingerprint_login_screen() -> None:
             return
 
         _start_session(
-            record_successful_login(account["id"], "fingerprint", "webauthn")["user"]
+            record_successful_login(
+                account["id"], *_client_context()
+            )["user"]
         )
 
 
@@ -208,11 +233,10 @@ def _totp_screen() -> None:
         submitted = st.form_submit_button("Verify")
     if submitted:
         if verify_totp(pending["user_id"], code):
-            _start_session(
-                record_successful_login(pending["user_id"], "local", "streamlit")[
-                    "user"
-                ]
+            result = record_successful_login(
+                pending["user_id"], *_client_context()
             )
+            _start_session(result["user"], result.get("suspicious", False))
         else:
             st.error("That code is not valid. Codes change every 30 seconds.")
     if st.button("Back to password"):
@@ -248,7 +272,7 @@ def _password_screen() -> None:
                 return
 
             result = attempt_login(
-                username, password, ip="local", user_agent="streamlit"
+                username, password, *_client_context()
             )
 
             if result["status"] == "totp_required":
@@ -288,6 +312,15 @@ def require_login(roles: list[str] | None = None):
     init_db()
     ensure_default_admin()
 
+    # Biometric retention: run at most once per session, and at most once a
+    # day inside maybe_auto_purge_biometrics(). Never let cleanup break login.
+    if not st.session_state.get("_retention_checked"):
+        try:
+            maybe_auto_purge_biometrics(int(RETENTION_DAYS), username="system")
+        except Exception:
+            pass
+        st.session_state["_retention_checked"] = True
+
     if st.session_state.get("pending_2fa"):
         _totp_screen()
         st.stop()
@@ -304,6 +337,13 @@ def require_login(roles: list[str] | None = None):
     from database import count_unread_notifications
 
     with st.sidebar:
+        active_emergencies = count_active_emergencies()
+        if active_emergencies:
+            latest = list_emergency_alerts(active_only=True, limit=1)
+            detail = ""
+            if latest:
+                detail = f" [{latest[0]['alert_type']}] {latest[0]['message']}"
+            st.error(f"🚨 {active_emergencies} active emergency alert(s).{detail}")
         if user["role"] == "student":
             st.caption(
                 f"Signed in as **{user['username']}** (student). "

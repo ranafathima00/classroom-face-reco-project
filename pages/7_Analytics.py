@@ -8,8 +8,11 @@ import streamlit as st
 
 from auth import require_login
 from database import (
+    get_fairness_report,
     get_overall_summary,
     get_period_summaries,
+    get_recent_recognition_events,
+    get_recognition_performance,
     get_session_summaries,
     get_subject_summaries,
 )
@@ -122,3 +125,73 @@ if sessions:
     download_pair("session_summary", sessions, "Session Summary", subtitle=range_text)
 else:
     st.caption("No sessions in this date range.")
+
+# ---------------------------------------------------------------------------
+# AI model performance, fairness and explainability
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("AI model performance monitoring")
+performance = get_recognition_performance(start_str, end_str)
+p1, p2, p3, p4 = st.columns(4)
+p1.metric("Decisions logged", performance["total"])
+p2.metric("Accepted", performance["accepted"])
+p3.metric("Rejected", performance["rejected"])
+p4.metric("Acceptance rate", f"{performance['acceptance_rate']}%")
+q1, q2 = st.columns(2)
+q1.metric("Average confidence (accepted)", performance["avg_accepted_confidence"])
+q2.metric("Average confidence (rejected)", performance["avg_rejected_confidence"])
+if performance["total"] == 0:
+    st.caption(
+        "No recognition decisions logged yet. Open the Live Recognition or "
+        "Attendance page and run one scan."
+    )
+else:
+    st.caption(
+        "Lower LBPH confidence is better. Accepted decisions should be clearly "
+        "below the configured threshold; rejected ones should be above it."
+    )
+
+st.subheader("Fairness monitoring across classes")
+fairness = get_fairness_report(start_str, end_str)
+if fairness:
+    st.dataframe(fairness, hide_index=True, width="stretch")
+    st.caption(
+        "A large negative gap means that class is rejected more often than the "
+        "overall average. Investigate lighting or photo quality for that group."
+    )
+    try:
+        import pandas as pd
+
+        chart = pd.DataFrame(fairness).set_index("class_name")["acceptance_rate"]
+        st.bar_chart(chart)
+    except Exception:
+        pass
+else:
+    st.caption("No class-labelled recognition decisions in this range yet.")
+
+st.subheader("Explainable AI attendance decisions")
+recent_events = [dict(row) for row in get_recent_recognition_events(limit=100)]
+if recent_events:
+    st.dataframe(
+        [
+            {
+                "time": row["created_at"],
+                "student": row["predicted_label"],
+                "roll": row["roll_number"] or "-",
+                "class": row["class_name"] or "-",
+                "confidence": row["confidence"],
+                "threshold": row["threshold"],
+                "decision": "Accepted" if row["accepted"] else "Rejected",
+                "reason": row["reason"],
+                "explanation": row["explanation"],
+            }
+            for row in recent_events
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+else:
+    st.caption(
+        "Every scan now records why a face was accepted or rejected. Run a scan "
+        "to populate this table."
+    )

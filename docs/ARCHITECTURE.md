@@ -35,8 +35,9 @@ flowchart LR
 | Module | Responsibility |
 |---|---|
 | `config.py` | Paths, thresholds, retention, lockout, SMTP, DB backend. Env-overridable. |
-| `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. |
-| `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks. |
+| `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
+| `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
+| `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks, device/IP capture, emergency sidebar banner, daily retention check. |
 | `biometrics.py` | Fernet encryption at rest, decrypt-aware image loading, migration of old photos. |
 | `recognition.py` | Train LBPH model, per-student models, margin check, multi-face recognition. |
 | `face_capture.py` | Webcam handling, Haar detection, encrypted crop saving. |
@@ -62,6 +63,10 @@ erDiagram
     ATTENDANCE ||--o{ ATTENDANCE_EVENTS : records
     USERS ||--o{ LOGIN_ATTEMPTS : attempts
     USERS ||--o{ AUDIT_LOG : writes
+    USERS ||--o{ KNOWN_DEVICES : signs_in_from
+    ATTENDANCE ||--o{ ATTENDANCE_LEDGER : hashed_into
+    CLASS_SESSIONS ||--o{ RECOGNITION_EVENTS : decides
+    CLASS_SESSIONS ||--o{ OFFLINE_ATTENDANCE_QUEUE : queues
 
     STUDENTS {
         int id PK
@@ -151,6 +156,60 @@ erDiagram
         int success
         string ip
         string attempted_at
+    }
+    KNOWN_DEVICES {
+        int id PK
+        int user_id FK
+        string device_id
+        string user_agent
+        string ip
+        int trusted
+    }
+    ATTENDANCE_LEDGER {
+        int id PK
+        int attendance_id FK
+        int session_id
+        int student_id
+        string status
+        string event
+        string prev_hash
+        string record_hash
+        string created_at
+    }
+    RECOGNITION_EVENTS {
+        int id PK
+        int session_id
+        int student_id
+        float confidence
+        float threshold
+        int accepted
+        string reason
+        string explanation
+        string class_name
+    }
+    OFFLINE_ATTENDANCE_QUEUE {
+        int id PK
+        int session_id
+        string roll_number
+        string seen_time
+        int synced
+        string sync_error
+    }
+    EMERGENCY_ALERTS {
+        int id PK
+        string alert_type
+        string message
+        string location
+        string status
+        string raised_by
+    }
+    DB_CHANGE_LOG {
+        int id PK
+        string table_name
+        string operation
+        string row_id
+        string detail
+        string changed_at
     }
 ```
 

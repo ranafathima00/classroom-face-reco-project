@@ -275,6 +275,39 @@ def recognize_frame(frame):
 
         known = student is not None and confidence <= threshold and not ambiguous
 
+        if student is None:
+            reason = "no registered student matched"
+        elif ambiguous:
+            reason = "ambiguous match (two students looked almost identical)"
+        elif confidence > threshold:
+            reason = (
+                f"confidence {confidence:.0f} is worse than the "
+                f"threshold {threshold:.0f}"
+            )
+        else:
+            reason = "accepted"
+
+        if known:
+            explanation = (
+                f"Face matched {student['name']} ({student['roll_number']}) with "
+                f"confidence {confidence:.0f}, which is within the threshold of "
+                f"{threshold:.0f} and clearly ahead of the next best match."
+            )
+        elif ambiguous:
+            explanation = (
+                "Rejected because two different students matched almost equally "
+                "well. The system refuses to guess a name."
+            )
+        elif student is not None:
+            explanation = (
+                f"Rejected because confidence {confidence:.0f} is above the "
+                f"threshold {threshold:.0f}. Improve lighting or re-register photos."
+            )
+        else:
+            explanation = (
+                "Rejected because the face did not match any registered student."
+            )
+
         if not known:
             results.append(
                 {
@@ -285,6 +318,10 @@ def recognize_frame(frame):
                     "roll_number": "-",
                     "class_name": "-",
                     "confidence": round(float(confidence), 1),
+                    "threshold": round(float(threshold), 1),
+                    "reason": reason,
+                    "explanation": explanation,
+                    "student_id": student["id"] if student is not None else None,
                     "bbox": bbox,
                 }
             )
@@ -298,6 +335,10 @@ def recognize_frame(frame):
                     "roll_number": student["roll_number"],
                     "class_name": student["class_name"],
                     "confidence": round(float(confidence), 1),
+                    "threshold": round(float(threshold), 1),
+                    "reason": reason,
+                    "explanation": explanation,
+                    "student_id": student["id"],
                     "bbox": bbox,
                 }
             )

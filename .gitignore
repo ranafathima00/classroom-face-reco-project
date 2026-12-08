@@ -29,3 +29,7 @@ ClassroomAttendanceLauncher.exe
 *.log
 Thumbs.db
 desktop.ini
+
+# Transient IDE/installer temp files
+*.tmp
+inst_user_settings.tmp

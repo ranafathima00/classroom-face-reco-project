@@ -241,6 +241,108 @@ def init_db() -> None:
                 created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
             );
             CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+
+            -- 1. Emergency classroom alerts (lockdown / fire / medical ...)
+            CREATE TABLE IF NOT EXISTS emergency_alerts (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                alert_type  TEXT NOT NULL,
+                message     TEXT NOT NULL,
+                raised_by   TEXT,
+                location    TEXT,
+                status      TEXT NOT NULL DEFAULT 'active'
+                            CHECK(status IN ('active','resolved')),
+                created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                resolved_at TEXT,
+                resolved_by TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_emergency_status
+                ON emergency_alerts(status, id);
+
+            -- 2. Unknown device login detection
+            CREATE TABLE IF NOT EXISTS known_devices (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                device_id   TEXT NOT NULL,
+                user_agent  TEXT,
+                ip          TEXT,
+                first_seen  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                last_seen   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                trusted     INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(user_id, device_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_known_devices_user
+                ON known_devices(user_id, device_id);
+
+            -- 3. Tamper-proof attendance ledger (cryptographic hash chain)
+            CREATE TABLE IF NOT EXISTS attendance_ledger (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                attendance_id INTEGER,
+                session_id    INTEGER,
+                student_id    INTEGER,
+                status        TEXT,
+                event         TEXT NOT NULL,
+                detail        TEXT,
+                prev_hash     TEXT NOT NULL,
+                record_hash   TEXT NOT NULL,
+                created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                created_by    TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_ledger_session
+                ON attendance_ledger(session_id, id);
+
+            -- 6/7/10. AI recognition decisions (performance, explainability, fairness)
+            CREATE TABLE IF NOT EXISTS recognition_events (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id      INTEGER,
+                student_id      INTEGER,
+                predicted_label TEXT,
+                class_name      TEXT,
+                confidence      REAL,
+                threshold       REAL,
+                accepted        INTEGER NOT NULL DEFAULT 0,
+                reason          TEXT,
+                explanation     TEXT,
+                username        TEXT,
+                created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_recognition_created
+                ON recognition_events(created_at);
+            CREATE INDEX IF NOT EXISTS idx_recognition_class
+                ON recognition_events(class_name, accepted);
+
+            -- 8. Offline attendance queue (sync when connection returns)
+            CREATE TABLE IF NOT EXISTS offline_attendance_queue (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id  INTEGER NOT NULL,
+                roll_number TEXT NOT NULL,
+                seen_time   TEXT NOT NULL,
+                status      TEXT,
+                queued_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                synced      INTEGER NOT NULL DEFAULT 0,
+                synced_at   TEXT,
+                sync_error  TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_offline_synced
+                ON offline_attendance_queue(synced, id);
+
+            -- 11. Raw database change log written by triggers (tamper evidence)
+            CREATE TABLE IF NOT EXISTS db_change_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                table_name TEXT NOT NULL,
+                operation  TEXT NOT NULL,
+                row_id     TEXT,
+                detail     TEXT,
+                changed_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_db_change_time
+                ON db_change_log(changed_at);
+
+            -- Small key/value store for app-wide settings and integrity state
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key        TEXT PRIMARY KEY,
+                value      TEXT,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            );
             """
         )
 
@@ -365,6 +467,56 @@ def init_db() -> None:
             CREATE UNIQUE INDEX IF NOT EXISTS idx_students_code
                 ON students(student_code)
                 WHERE student_code IS NOT NULL AND student_code <> ''
+            """
+        )
+
+        # Database-change evidence triggers. These cannot stop tampering, but
+        # they record every raw INSERT/UPDATE/DELETE so the Security page can
+        # show activity that did not come from the normal app workflow.
+        conn.executescript(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_students_insert
+            AFTER INSERT ON students BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('students', 'INSERT', CAST(NEW.id AS TEXT), NEW.roll_number);
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_students_update
+            AFTER UPDATE ON students BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('students', 'UPDATE', CAST(NEW.id AS TEXT), NEW.roll_number);
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_students_delete
+            AFTER DELETE ON students BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('students', 'DELETE', CAST(OLD.id AS TEXT), OLD.roll_number);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS trg_attendance_insert
+            AFTER INSERT ON attendance BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('attendance', 'INSERT', CAST(NEW.id AS TEXT), NEW.status);
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_attendance_update
+            AFTER UPDATE ON attendance BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('attendance', 'UPDATE', CAST(NEW.id AS TEXT), NEW.status);
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_attendance_delete
+            AFTER DELETE ON attendance BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('attendance', 'DELETE', CAST(OLD.id AS TEXT), OLD.status);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS trg_users_update
+            AFTER UPDATE ON users BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('users', 'UPDATE', CAST(NEW.id AS TEXT), NEW.username);
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_users_delete
+            AFTER DELETE ON users BEGIN
+                INSERT INTO db_change_log (table_name, operation, row_id, detail)
+                VALUES ('users', 'DELETE', CAST(OLD.id AS TEXT), OLD.username);
+            END;
             """
         )
 
@@ -900,6 +1052,15 @@ def mark_left_early(session_id: int, roll_number: str, when: str | None = None) 
             "LEFT_EARLY",
             f"{row['name']} left class early at {when} and has not returned.",
         )
+        _append_attendance_ledger(
+            conn,
+            row["id"],
+            session_id,
+            row["student_id"],
+            _effective_status(conn, row["id"]),
+            "LEFT_EARLY",
+            f"left_at={when}",
+        )
         return {"name": row["name"], "roll_number": row["roll_number"], "left_early_at": when}
 
 
@@ -1126,6 +1287,15 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
                     "LATE_ARRIVAL",
                     f"{row['name']} arrived late to class at {seen_time}.",
                 )
+            _append_attendance_ledger(
+                conn,
+                row["id"],
+                session_id,
+                row["student_id"],
+                status,
+                "ENTRY",
+                f"seen={seen_time}",
+            )
             return {"name": row["name"], "roll_number": row["roll_number"], "status": status, "first_time": True, "returned": False}
 
         # If student was marked missing, record return.
@@ -1172,6 +1342,15 @@ def mark_seen(session_id: int, roll_number: str, seen_time: str, late_limit_minu
                 "RETURN",
                 f"{row['name']} ({row['roll_number']}) returned after {max(away_seconds, 0)} sec",
             )
+            _append_attendance_ledger(
+                conn,
+                row["id"],
+                session_id,
+                row["student_id"],
+                _effective_status(conn, row["id"]),
+                "RETURN",
+                f"seen={seen_time} away={max(away_seconds, 0)}s",
+            )
             returned = True
         else:
             conn.execute("UPDATE attendance SET last_seen = ? WHERE id = ?", (seen_time, row["id"]))
@@ -1191,7 +1370,7 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id, s.id AS student_id, s.name FROM attendance a
+            SELECT a.id, a.status, s.id AS student_id, s.name FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ? AND a.first_seen IS NOT NULL
             """,
@@ -1231,11 +1410,28 @@ def mark_exit_alert(session_id: int, roll_number: str, alert_time: str, missing_
             "EXIT_ALERT",
             f"{row['name']} has been missing from class since {missing_since}.",
         )
+        _append_attendance_ledger(
+            conn,
+            row["id"],
+            session_id,
+            row["student_id"],
+            _effective_status(conn, row["id"]),
+            "EXIT_ALERT",
+            f"missing_since={missing_since}",
+        )
         return True
 
 
 def set_permitted_exit(session_id: int, roll_number: str, permitted: bool) -> None:
     with db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT a.id, a.student_id FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ? AND s.roll_number = ?
+            """,
+            (session_id, roll_number),
+        ).fetchone()
         conn.execute(
             """
             UPDATE attendance SET permitted_exit = ?
@@ -1250,11 +1446,29 @@ def set_permitted_exit(session_id: int, roll_number: str, permitted: bool) -> No
                 "PERMITTED_EXIT",
                 f"{roll_number} has a permitted exit (no alert)",
             )
+        if row is not None:
+            _append_attendance_ledger(
+                conn,
+                row["id"],
+                session_id,
+                row["student_id"],
+                _effective_status(conn, row["id"]),
+                "PERMITTED_EXIT",
+                f"permitted={bool(permitted)}",
+            )
 
 
 def clear_left_early(session_id: int, roll_number: str) -> None:
     """Undo a Left Early mark (teacher correction)."""
     with db_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT a.id, a.student_id FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            WHERE a.session_id = ? AND s.roll_number = ?
+            """,
+            (session_id, roll_number),
+        ).fetchone()
         conn.execute(
             """
             UPDATE attendance SET left_early = 0, left_early_at = NULL
@@ -1262,6 +1476,16 @@ def clear_left_early(session_id: int, roll_number: str) -> None:
             """,
             (session_id, roll_number),
         )
+        if row is not None:
+            _append_attendance_ledger(
+                conn,
+                row["id"],
+                session_id,
+                row["student_id"],
+                _effective_status(conn, row["id"]),
+                "CLEAR_LEFT_EARLY",
+                "teacher correction",
+            )
 
 
 def list_sessions():
@@ -1339,11 +1563,11 @@ def get_session_report(session_id: int):
         return report
 
 
-def apply_manual_correction(session_id: int, roll_number: str, new_status: str, note: str = "") -> None:
+def apply_manual_correction(session_id: int, roll_number: str, new_status: str, note: str = "", username: str = "") -> None:
     with db_connection() as conn:
         row = conn.execute(
             """
-            SELECT a.id FROM attendance a
+            SELECT a.id, a.student_id FROM attendance a
             JOIN students s ON s.id = a.student_id
             WHERE a.session_id = ? AND s.roll_number = ?
             """,
@@ -1365,6 +1589,16 @@ def apply_manual_correction(session_id: int, roll_number: str, new_status: str, 
             VALUES (?, 'MANUAL_CORRECTION', datetime('now','localtime'), ?)
             """,
             (row["id"], f"Manual correction: {new_status}. {note.strip()}".strip()),
+        )
+        _append_attendance_ledger(
+            conn,
+            row["id"],
+            session_id,
+            row["student_id"],
+            new_status,
+            "MANUAL_CORRECTION",
+            (note.strip() or f"corrected to {new_status}"),
+            created_by=username,
         )
 
 
@@ -1857,17 +2091,23 @@ def attempt_login(username: str, password: str, ip: str = "", user_agent: str = 
     return record_successful_login(user["id"], ip, user_agent)
 
 
-def record_successful_login(user_id: int, ip: str = "", user_agent: str = "") -> dict:
-    """Log a successful login, reset counters and flag a new IP address."""
+def record_successful_login(
+    user_id: int, ip: str = "", user_agent: str = "", device_id: str | None = None
+) -> dict:
+    """Log a successful login, reset counters and flag a new IP or device."""
     _, now = _now_pair()
     with db_connection() as conn:
         user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if user is None:
             return {"status": "invalid"}
 
+        device_key = device_id or device_fingerprint(user_agent, ip)
+        device_state = _check_or_register_device(
+            conn, user_id, device_key, ip, user_agent
+        )
         suspicious = bool(
             user["last_login_ip"] and ip and user["last_login_ip"] != ip
-        )
+        ) or device_state["new"]
         conn.execute(
             """
             INSERT INTO login_attempts (username, success, ip, user_agent, attempted_at)
@@ -1885,15 +2125,23 @@ def record_successful_login(user_id: int, ip: str = "", user_agent: str = "") ->
             (now, ip, user_id),
         )
         _write_audit(
-            conn, user["username"], "LOGIN", f"ip={ip or 'unknown'}"
+            conn,
+            user["username"],
+            "LOGIN",
+            f"ip={ip or 'unknown'} device={device_key[:8]}",
         )
         if suspicious:
+            reason = (
+                "new device"
+                if device_state["new"]
+                else f"new location (previous {user['last_login_ip']})"
+            )
             _push(
                 conn,
                 None,
-                "SUSPICIOUS_LOGIN",
-                f"New login for '{user['username']}' from {ip} "
-                f"(previous {user['last_login_ip']}).",
+                "UNKNOWN_DEVICE" if device_state["new"] else "SUSPICIOUS_LOGIN",
+                f"Login for '{user['username']}' from {ip or 'unknown'} "
+                f"on a {reason}.",
                 audience="admin",
             )
 
@@ -2673,3 +2921,895 @@ def list_session_events(session_id: int, limit: int = 200):
             (session_id, int(limit)),
         ).fetchall()
 
+
+
+# ===========================================================================
+# Advanced features
+# ---------------------------------------------------------------------------
+# 1. Emergency alerts          2. Unknown device login detection
+# 3. Tamper-proof attendance   5. Biometric auto-deletion
+# 6/7/10. AI monitoring, explainability and fairness
+# 8. Offline attendance        9. Privacy-preserving processing
+# 11. Database-change alerts
+# ===========================================================================
+
+GENESIS_HASH = "0" * 64
+EMERGENCY_TYPES = ["Fire", "Medical", "Lockdown", "Evacuation", "Security", "Other"]
+
+
+# ---------------------------------------------------------------------------
+# Shared key/value settings
+# ---------------------------------------------------------------------------
+def get_setting(key: str, default=None):
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (key,)
+        ).fetchone()
+    return row["value"] if row is not None else default
+
+
+def set_setting(key: str, value) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES (?, ?, datetime('now','localtime'))
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """,
+            (key, str(value)),
+        )
+
+
+# ---------------------------------------------------------------------------
+# 1. Emergency classroom alerts
+# ---------------------------------------------------------------------------
+def trigger_emergency(
+    alert_type: str,
+    message: str,
+    raised_by: str = "",
+    location: str = "",
+) -> int:
+    """Raise an emergency alert and notify every signed-in audience."""
+    alert_type = (alert_type or "Other").strip() or "Other"
+    message = (message or "").strip() or f"{alert_type} emergency raised"
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO emergency_alerts (
+                alert_type, message, raised_by, location, status, created_at
+            ) VALUES (?, ?, ?, ?, 'active', ?)
+            """,
+            (alert_type, message, (raised_by or "").strip(), (location or "").strip(), now),
+        )
+        alert_id = cursor.lastrowid
+        text = f"EMERGENCY [{alert_type}] {message}"
+        if location.strip():
+            text += f" @ {location.strip()}"
+        for audience in ("admin", "teacher", "student"):
+            _push(conn, None, "EMERGENCY", text, audience=audience)
+        _write_audit(
+            conn,
+            raised_by,
+            "EMERGENCY_RAISED",
+            f"id={alert_id} type={alert_type} location={location or '-'}",
+        )
+    return alert_id
+
+
+def resolve_emergency(alert_id: int, resolved_by: str = "") -> bool:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_connection() as conn:
+        row = conn.execute(
+            "SELECT id, status FROM emergency_alerts WHERE id = ?", (int(alert_id),)
+        ).fetchone()
+        if row is None or row["status"] == "resolved":
+            return False
+        conn.execute(
+            """
+            UPDATE emergency_alerts
+            SET status = 'resolved', resolved_at = ?, resolved_by = ?
+            WHERE id = ?
+            """,
+            (now, (resolved_by or "").strip(), int(alert_id)),
+        )
+        _push(
+            conn,
+            None,
+            "EMERGENCY_RESOLVED",
+            f"Emergency alert #{alert_id} was resolved by {resolved_by or 'staff'}.",
+            audience="admin",
+        )
+        _push(
+            conn,
+            None,
+            "EMERGENCY_RESOLVED",
+            f"Emergency alert #{alert_id} was resolved by {resolved_by or 'staff'}.",
+            audience="teacher",
+        )
+        _write_audit(conn, resolved_by, "EMERGENCY_RESOLVED", f"id={int(alert_id)}")
+    return True
+
+
+def list_emergency_alerts(active_only: bool = False, limit: int = 100):
+    query = "SELECT * FROM emergency_alerts"
+    if active_only:
+        query += " WHERE status = 'active'"
+    query += " ORDER BY id DESC LIMIT ?"
+    with db_connection() as conn:
+        return conn.execute(query, (int(limit),)).fetchall()
+
+
+def count_active_emergencies() -> int:
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS c FROM emergency_alerts WHERE status = 'active'"
+        ).fetchone()["c"]
+
+
+# ---------------------------------------------------------------------------
+# 2. Unknown device login detection
+# ---------------------------------------------------------------------------
+def device_fingerprint(user_agent: str = "", ip: str = "") -> str:
+    """Stable short id for a browser/device.
+
+    The user agent is the main signal. The IP is only used when no user agent
+    is available (for example a script), so a laptop changing Wi-Fi does not
+    look like a brand new device every time.
+    """
+    ua = (user_agent or "").strip().lower()
+    raw = ua if ua and ua != "streamlit" else f"ip:{ip or 'unknown'}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _check_or_register_device(conn, user_id, device_id, ip, user_agent) -> dict:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    total = conn.execute(
+        "SELECT COUNT(*) AS c FROM known_devices WHERE user_id = ?", (user_id,)
+    ).fetchone()["c"]
+    row = conn.execute(
+        "SELECT id FROM known_devices WHERE user_id = ? AND device_id = ?",
+        (user_id, device_id),
+    ).fetchone()
+    if row is not None:
+        conn.execute(
+            """
+            UPDATE known_devices
+            SET last_seen = ?, ip = ?, user_agent = ?
+            WHERE id = ?
+            """,
+            (now, ip, user_agent, row["id"]),
+        )
+        return {"new": False, "first": False}
+    conn.execute(
+        """
+        INSERT INTO known_devices (user_id, device_id, user_agent, ip, trusted)
+        VALUES (?, ?, ?, ?, 1)
+        """,
+        (user_id, device_id, user_agent, ip),
+    )
+    return {"new": total > 0, "first": total == 0}
+
+
+def register_login_device(user_id: int, device_id: str, ip: str = "", user_agent: str = "") -> dict:
+    with db_connection() as conn:
+        return _check_or_register_device(conn, user_id, device_id, ip, user_agent)
+
+
+def list_known_devices(user_id: int | None = None, limit: int = 200):
+    if user_id is None:
+        query = """
+            SELECT d.*, u.username FROM known_devices d
+            LEFT JOIN users u ON u.id = d.user_id
+            ORDER BY d.last_seen DESC LIMIT ?
+        """
+        params = (int(limit),)
+    else:
+        query = """
+            SELECT * FROM known_devices WHERE user_id = ?
+            ORDER BY last_seen DESC LIMIT ?
+        """
+        params = (int(user_id), int(limit))
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def set_device_trusted(device_row_id: int, trusted: bool, username: str = "") -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "UPDATE known_devices SET trusted = ? WHERE id = ?",
+            (1 if trusted else 0, int(device_row_id)),
+        )
+        _write_audit(
+            conn,
+            username,
+            "DEVICE_TRUST_CHANGED",
+            f"device id={int(device_row_id)} trusted={bool(trusted)}",
+        )
+
+
+def forget_device(device_row_id: int, username: str = "") -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            "DELETE FROM known_devices WHERE id = ?", (int(device_row_id),)
+        )
+        if cursor.rowcount:
+            _write_audit(
+                conn, username, "DEVICE_FORGOTTEN", f"device id={int(device_row_id)}"
+            )
+            return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# 3. Tamper-proof attendance ledger (SHA-256 hash chain)
+# ---------------------------------------------------------------------------
+def _ledger_payload(row) -> str:
+    return "|".join(
+        [
+            str(row["attendance_id"]),
+            str(row["session_id"]),
+            str(row["student_id"]),
+            row["status"] or "",
+            row["event"] or "",
+            row["detail"] or "",
+            row["created_at"] or "",
+            row["created_by"] or "",
+        ]
+    )
+
+
+def _append_attendance_ledger(
+    conn,
+    attendance_id,
+    session_id,
+    student_id,
+    status,
+    event: str,
+    detail: str = "",
+    created_by: str = "",
+    when: str | None = None,
+) -> str:
+    """Append one immutable record to the attendance hash chain."""
+    when = when or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    last = conn.execute(
+        "SELECT record_hash FROM attendance_ledger ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = last["record_hash"] if last is not None else GENESIS_HASH
+    record = {
+        "attendance_id": attendance_id,
+        "session_id": session_id,
+        "student_id": student_id,
+        "status": status or "",
+        "event": event,
+        "detail": detail or "",
+        "created_at": when,
+        "created_by": created_by or "",
+    }
+    record_hash = hashlib.sha256(
+        (prev_hash + "|" + _ledger_payload(record)).encode("utf-8")
+    ).hexdigest()
+    conn.execute(
+        """
+        INSERT INTO attendance_ledger (
+            attendance_id, session_id, student_id, status, event, detail,
+            prev_hash, record_hash, created_at, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            attendance_id,
+            session_id,
+            student_id,
+            status,
+            event,
+            detail,
+            prev_hash,
+            record_hash,
+            when,
+            created_by or None,
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('ledger_anchor', ?, datetime('now','localtime'))
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value, updated_at = excluded.updated_at
+        """,
+        (record_hash,),
+    )
+    return record_hash
+
+
+def _effective_status(conn, attendance_id) -> str | None:
+    row = conn.execute(
+        "SELECT COALESCE(corrected_status, status) AS st FROM attendance WHERE id = ?",
+        (attendance_id,),
+    ).fetchone()
+    return row["st"] if row is not None else None
+
+
+def verify_attendance_chain() -> dict:
+    """Recompute every hash and report any broken link or edited record."""
+    with db_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM attendance_ledger ORDER BY id"
+        ).fetchall()
+        anchor_row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'ledger_anchor'"
+        ).fetchone()
+
+    problems = []
+    prev = GENESIS_HASH
+    for row in rows:
+        expected = hashlib.sha256(
+            (prev + "|" + _ledger_payload(row)).encode("utf-8")
+        ).hexdigest()
+        if row["prev_hash"] != prev:
+            problems.append(
+                {
+                    "ledger_id": row["id"],
+                    "reason": "previous hash does not match the prior record",
+                }
+            )
+        if row["record_hash"] != expected:
+            problems.append(
+                {
+                    "ledger_id": row["id"],
+                    "reason": "record contents were changed after writing",
+                }
+            )
+        prev = row["record_hash"]
+
+    if anchor_row is not None and rows and anchor_row["value"] != rows[-1]["record_hash"]:
+        problems.append(
+            {
+                "ledger_id": rows[-1]["id"],
+                "reason": "latest record does not match the stored anchor",
+            }
+        )
+
+    return {
+        "ok": not problems,
+        "records": len(rows),
+        "problems": problems,
+        "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def get_attendance_ledger(session_id: int | None = None, limit: int = 200):
+    if session_id is None:
+        query = """
+            SELECT l.*, s.name, s.roll_number
+            FROM attendance_ledger l
+            LEFT JOIN students s ON s.id = l.student_id
+            ORDER BY l.id DESC LIMIT ?
+        """
+        params = (int(limit),)
+    else:
+        query = """
+            SELECT l.*, s.name, s.roll_number
+            FROM attendance_ledger l
+            LEFT JOIN students s ON s.id = l.student_id
+            WHERE l.session_id = ?
+            ORDER BY l.id DESC LIMIT ?
+        """
+        params = (int(session_id), int(limit))
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchall()
+
+
+# ---------------------------------------------------------------------------
+# 6/7/10. AI recognition performance, explainability and fairness
+# ---------------------------------------------------------------------------
+def _date_range_where(start: str | None, end: str | None, column: str = "created_at"):
+    clauses = []
+    params = []
+    if start:
+        clauses.append(f"date({column}) >= date(?)")
+        params.append(start)
+    if end:
+        clauses.append(f"date({column}) <= date(?)")
+        params.append(end)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    return where, params
+
+
+def log_recognition_results(
+    session_id,
+    results: list[dict],
+    username: str = "",
+    threshold: float | None = None,
+) -> int:
+    """Store one explainable row for every face decision in a frame."""
+    if not results:
+        return 0
+    rows = []
+    for result in results:
+        rows.append(
+            (
+                session_id,
+                result.get("student_id"),
+                result.get("label") or result.get("name"),
+                result.get("class_name"),
+                float(result.get("confidence") or 0.0),
+                float(threshold if threshold is not None else result.get("threshold") or 0.0),
+                1 if result.get("known") else 0,
+                result.get("reason"),
+                result.get("explanation"),
+                username or None,
+            )
+        )
+    with db_connection() as conn:
+        conn.executemany(
+            """
+            INSERT INTO recognition_events (
+                session_id, student_id, predicted_label, class_name, confidence,
+                threshold, accepted, reason, explanation, username
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+    return len(rows)
+
+
+def log_recognition_event(
+    session_id,
+    predicted_label: str,
+    confidence: float,
+    threshold: float,
+    accepted: bool,
+    reason: str = "",
+    explanation: str = "",
+    student_id=None,
+    class_name: str = "",
+    username: str = "",
+) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO recognition_events (
+                session_id, student_id, predicted_label, class_name, confidence,
+                threshold, accepted, reason, explanation, username
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                student_id,
+                predicted_label,
+                class_name,
+                float(confidence),
+                float(threshold),
+                1 if accepted else 0,
+                reason,
+                explanation,
+                username or None,
+            ),
+        )
+        return cursor.lastrowid
+
+
+def get_recognition_performance(start: str | None = None, end: str | None = None) -> dict:
+    where, params = _date_range_where(start, end)
+    with db_connection() as conn:
+        row = conn.execute(
+            f"""
+            SELECT
+                COUNT(*) AS total,
+                COALESCE(SUM(accepted), 0) AS accepted,
+                COALESCE(SUM(CASE WHEN accepted = 0 THEN 1 ELSE 0 END), 0) AS rejected,
+                COALESCE(AVG(confidence), 0) AS avg_confidence,
+                COALESCE(AVG(CASE WHEN accepted = 1 THEN confidence END), 0) AS avg_accepted,
+                COALESCE(AVG(CASE WHEN accepted = 0 THEN confidence END), 0) AS avg_rejected
+            FROM recognition_events{where}
+            """,
+            params,
+        ).fetchone()
+    total = row["total"] or 0
+    accepted = row["accepted"] or 0
+    rejected = row["rejected"] or 0
+    return {
+        "total": total,
+        "accepted": accepted,
+        "rejected": rejected,
+        "acceptance_rate": round((accepted / total) * 100, 1) if total else 0.0,
+        "rejection_rate": round((rejected / total) * 100, 1) if total else 0.0,
+        "avg_confidence": round(row["avg_confidence"] or 0.0, 1),
+        "avg_accepted_confidence": round(row["avg_accepted"] or 0.0, 1),
+        "avg_rejected_confidence": round(row["avg_rejected"] or 0.0, 1),
+    }
+
+
+def get_fairness_report(start: str | None = None, end: str | None = None) -> list[dict]:
+    """Accepted/rejected rates per class so bias shows up as a gap."""
+    where, params = _date_range_where(start, end)
+    clause = where + (" AND " if where else " WHERE ")
+    clause += "class_name IS NOT NULL AND class_name <> ''"
+    with db_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT
+                class_name,
+                COUNT(*) AS total,
+                COALESCE(SUM(accepted), 0) AS accepted,
+                COALESCE(SUM(CASE WHEN accepted = 0 THEN 1 ELSE 0 END), 0) AS rejected,
+                COALESCE(AVG(confidence), 0) AS avg_confidence
+            FROM recognition_events{clause}
+            GROUP BY class_name
+            ORDER BY class_name
+            """,
+            params,
+        ).fetchall()
+    overall = get_recognition_performance(start, end)
+    overall_rate = overall["acceptance_rate"]
+    report = []
+    for row in rows:
+        total = row["total"] or 0
+        accepted = row["accepted"] or 0
+        rejected = row["rejected"] or 0
+        acceptance_rate = round((accepted / total) * 100, 1) if total else 0.0
+        report.append(
+            {
+                "class_name": row["class_name"],
+                "total": total,
+                "accepted": accepted,
+                "rejected": rejected,
+                "acceptance_rate": acceptance_rate,
+                "rejection_rate": round((rejected / total) * 100, 1) if total else 0.0,
+                "avg_confidence": round(row["avg_confidence"] or 0.0, 1),
+                "gap_vs_overall": round(acceptance_rate - overall_rate, 1),
+            }
+        )
+    return report
+
+
+def get_recent_recognition_events(limit: int = 100):
+    with db_connection() as conn:
+        return conn.execute(
+            """
+            SELECT r.*, s.roll_number
+            FROM recognition_events r
+            LEFT JOIN students s ON s.id = r.student_id
+            ORDER BY r.id DESC LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+
+
+# ---------------------------------------------------------------------------
+# 8. Offline attendance queue
+# ---------------------------------------------------------------------------
+def queue_offline_mark(
+    session_id: int,
+    roll_number: str,
+    seen_time: str,
+    status: str = "Present",
+) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO offline_attendance_queue (
+                session_id, roll_number, seen_time, status
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (int(session_id), roll_number.strip(), seen_time, status),
+        )
+        return cursor.lastrowid
+
+
+def list_offline_queue(include_synced: bool = False, limit: int = 200):
+    query = "SELECT * FROM offline_attendance_queue"
+    if not include_synced:
+        query += " WHERE synced = 0"
+    query += " ORDER BY id DESC LIMIT ?"
+    with db_connection() as conn:
+        return conn.execute(query, (int(limit),)).fetchall()
+
+
+def count_offline_queue() -> int:
+    with db_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS c FROM offline_attendance_queue WHERE synced = 0"
+        ).fetchone()["c"]
+
+
+def sync_offline_queue(username: str = "") -> dict:
+    """Apply queued offline marks using the normal Present/Late rules."""
+    with db_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM offline_attendance_queue WHERE synced = 0 ORDER BY id"
+        ).fetchall()
+        sessions = {
+            row["id"]: row
+            for row in conn.execute(
+                "SELECT id, start_time, late_limit_minutes FROM class_sessions"
+            ).fetchall()
+        }
+
+    synced = 0
+    failed = 0
+    details = []
+    for row in rows:
+        session = sessions.get(row["session_id"])
+        if session is None:
+            failed += 1
+            details.append(
+                {"id": row["id"], "roll_number": row["roll_number"], "error": "session missing"}
+            )
+            with db_connection() as conn:
+                conn.execute(
+                    "UPDATE offline_attendance_queue SET sync_error = ? WHERE id = ?",
+                    ("Session no longer exists", row["id"]),
+                )
+            continue
+        try:
+            info = mark_seen(
+                row["session_id"],
+                row["roll_number"],
+                row["seen_time"],
+                int(session["late_limit_minutes"]),
+                session["start_time"],
+            )
+        except Exception as exc:  # keep the queue usable even if one row fails
+            info = None
+            error = str(exc)
+        else:
+            error = "Student not in this class" if info is None else ""
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with db_connection() as conn:
+            if info is None:
+                failed += 1
+                conn.execute(
+                    "UPDATE offline_attendance_queue SET sync_error = ? WHERE id = ?",
+                    (error, row["id"]),
+                )
+                details.append(
+                    {"id": row["id"], "roll_number": row["roll_number"], "error": error}
+                )
+            else:
+                synced += 1
+                conn.execute(
+                    """
+                    UPDATE offline_attendance_queue
+                    SET synced = 1, synced_at = ?, status = ?, sync_error = NULL
+                    WHERE id = ?
+                    """,
+                    (now, info.get("status"), row["id"]),
+                )
+                details.append(
+                    {
+                        "id": row["id"],
+                        "roll_number": row["roll_number"],
+                        "status": info.get("status"),
+                    }
+                )
+    if synced:
+        write_audit(username, "OFFLINE_SYNC", f"synced={synced} failed={failed}")
+    return {"synced": synced, "failed": failed, "details": details}
+
+
+def clear_offline_queue(include_pending: bool = False, username: str = "") -> int:
+    with db_connection() as conn:
+        if include_pending:
+            cursor = conn.execute("DELETE FROM offline_attendance_queue")
+        else:
+            cursor = conn.execute(
+                "DELETE FROM offline_attendance_queue WHERE synced = 1"
+            )
+        removed = cursor.rowcount
+        if removed:
+            _write_audit(conn, username, "OFFLINE_QUEUE_CLEARED", f"rows={removed}")
+    return removed
+
+
+# ---------------------------------------------------------------------------
+# 5. Biometric auto-deletion (retention policy)
+# ---------------------------------------------------------------------------
+def maybe_auto_purge_biometrics(
+    days: int, username: str = "system", interval_hours: int = 24
+) -> dict:
+    """Run retention cleanup at most once per interval. Safe to call often."""
+    if days <= 0:
+        return {"ran": False, "reason": "retention disabled (0 days)"}
+    fmt = "%Y-%m-%d %H:%M:%S"
+    now_dt = datetime.now()
+    last = get_setting("last_biometric_purge")
+    if last:
+        try:
+            last_dt = datetime.strptime(last, fmt)
+        except ValueError:
+            last_dt = None
+        if last_dt is not None and now_dt - last_dt < timedelta(hours=int(interval_hours)):
+            return {"ran": False, "reason": "not due yet", "last_run": last}
+    reports = purge_expired_biometrics(int(days), username=username)
+    now = now_dt.strftime(fmt)
+    set_setting("last_biometric_purge", now)
+    set_setting("last_biometric_purge_count", len(reports))
+    return {
+        "ran": True,
+        "deleted_students": len(reports),
+        "reports": reports,
+        "at": now,
+    }
+
+
+def get_retention_status(days: int) -> dict:
+    last = get_setting("last_biometric_purge")
+    count = get_setting("last_biometric_purge_count", "0")
+    return {
+        "retention_days": int(days),
+        "last_run": last,
+        "last_deleted": int(count) if str(count).isdigit() else 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 9. Privacy-preserving face processing
+# ---------------------------------------------------------------------------
+def get_privacy_summary() -> dict:
+    with db_connection() as conn:
+        students = conn.execute("SELECT COUNT(*) AS c FROM students").fetchone()["c"]
+        face_images = conn.execute("SELECT COUNT(*) AS c FROM face_images").fetchone()["c"]
+        staff_faces = conn.execute(
+            "SELECT COUNT(*) AS c FROM staff_face_images"
+        ).fetchone()["c"]
+        unknown_faces = conn.execute(
+            "SELECT COUNT(*) AS c FROM unknown_faces"
+        ).fetchone()["c"]
+        with_biometrics = conn.execute(
+            "SELECT COUNT(DISTINCT student_id) AS c FROM face_images"
+        ).fetchone()["c"]
+    return {
+        "students": students,
+        "face_images": face_images,
+        "staff_faces": staff_faces,
+        "unknown_faces_logged": unknown_faces,
+        "students_with_biometrics": with_biometrics,
+        "unknown_images_stored": 0,  # by design: unknown faces are logged as rows only
+    }
+
+
+def erase_all_face_biometrics(username: str = "") -> dict:
+    """Admin-only 'panic' erase of every stored student and staff face photo."""
+    with db_connection() as conn:
+        student_images = [
+            row["file_path"]
+            for row in conn.execute("SELECT file_path FROM face_images").fetchall()
+        ]
+        staff_images = [
+            row["file_path"]
+            for row in conn.execute("SELECT file_path FROM staff_face_images").fetchall()
+        ]
+        conn.execute("DELETE FROM face_images")
+        conn.execute("DELETE FROM staff_face_images")
+        conn.execute(
+            "UPDATE students SET biometric_deleted_at = datetime('now','localtime')"
+        )
+        conn.execute("UPDATE users SET face_login_enabled = 0")
+        _write_audit(
+            conn,
+            username,
+            "ALL_BIOMETRICS_ERASED",
+            f"student_photos={len(student_images)} staff_photos={len(staff_images)}",
+        )
+
+    deleted = 0
+    missing = 0
+    for relative in student_images + staff_images:
+        path = absolute_from_relative(relative)
+        if path.exists():
+            try:
+                path.unlink()
+                deleted += 1
+            except OSError:
+                missing += 1
+        else:
+            missing += 1
+    return {"deleted_files": deleted, "missing_files": missing}
+
+
+# ---------------------------------------------------------------------------
+# 11. Database-change and tampering alerts
+# ---------------------------------------------------------------------------
+def list_db_changes(limit: int = 200, table_name: str | None = None):
+    if table_name:
+        query = (
+            "SELECT * FROM db_change_log WHERE table_name = ? "
+            "ORDER BY id DESC LIMIT ?"
+        )
+        params = (table_name, int(limit))
+    else:
+        query = "SELECT * FROM db_change_log ORDER BY id DESC LIMIT ?"
+        params = (int(limit),)
+    with db_connection() as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def detect_tampering(create_alert: bool = False, username: str = "") -> dict:
+    """Compare the hash chain and row values; alert admins when they differ."""
+    chain = verify_attendance_chain()
+    with db_connection() as conn:
+        unlogged = conn.execute(
+            """
+            SELECT COUNT(*) AS c FROM attendance a
+            WHERE (a.first_seen IS NOT NULL
+                   OR a.status IN ('Present','Late')
+                   OR a.corrected_status IS NOT NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM attendance_ledger l WHERE l.attendance_id = a.id
+              )
+            """
+        ).fetchone()["c"]
+        mismatches = conn.execute(
+            """
+            SELECT a.id, s.roll_number, a.status, a.corrected_status,
+                   l.status AS ledger_status
+            FROM attendance a
+            JOIN students s ON s.id = a.student_id
+            JOIN (
+                SELECT l1.attendance_id, l1.status
+                FROM attendance_ledger l1
+                JOIN (
+                    SELECT attendance_id, MAX(id) AS mid
+                    FROM attendance_ledger
+                    GROUP BY attendance_id
+                ) latest
+                  ON latest.attendance_id = l1.attendance_id
+                 AND latest.mid = l1.id
+            ) l ON l.attendance_id = a.id
+            WHERE l.status IS NOT NULL
+              AND l.status <> COALESCE(a.corrected_status, a.status)
+            """
+        ).fetchall()
+        recent = conn.execute(
+            "SELECT COUNT(*) AS c FROM db_change_log "
+            "WHERE changed_at >= datetime('now','-1 day','localtime')"
+        ).fetchone()["c"]
+
+    problems = []
+    if not chain["ok"]:
+        for problem in chain["problems"]:
+            problems.append(f"Hash chain: {problem['reason']} (record {problem['ledger_id']})")
+    if unlogged:
+        problems.append(f"{unlogged} attendance row(s) changed without a ledger entry")
+    for row in mismatches:
+        problems.append(
+            f"{row['roll_number']} attendance id {row['id']} is "
+            f"'{row['corrected_status'] or row['status']}' in the table but "
+            f"'{row['ledger_status']}' in the tamper-proof log"
+        )
+
+    result = {
+        "ok": not problems,
+        "problems": problems,
+        "chain": chain,
+        "unlogged_rows": unlogged,
+        "mismatched_rows": [dict(row) for row in mismatches],
+        "changes_last_24h": recent,
+        "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+    if problems and create_alert:
+        last = get_setting("last_tamper_alert")
+        now_dt = datetime.now()
+        should_alert = True
+        if last:
+            try:
+                should_alert = (
+                    now_dt - datetime.strptime(last, "%Y-%m-%d %H:%M:%S")
+                ) > timedelta(minutes=10)
+            except ValueError:
+                should_alert = True
+        if should_alert:
+            push_notification(
+                None,
+                "DATABASE_TAMPER",
+                "Database integrity check found a problem: " + "; ".join(problems[:3]),
+                audience="admin",
+            )
+            set_setting("last_tamper_alert", now_dt.strftime("%Y-%m-%d %H:%M:%S"))
+            write_audit(username, "TAMPER_DETECTED", "; ".join(problems[:3]))
+    return result
