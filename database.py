@@ -520,6 +520,47 @@ def init_db() -> None:
             """
         )
 
+        # One-time backfill: attendance rows created before the hash chain
+        # existed must join the ledger, otherwise the integrity check would
+        # report them as unlogged forever. Tagged BACKFILL so it is auditable.
+        backfilled = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'ledger_backfill_done'"
+        ).fetchone()
+        if backfilled is None:
+            legacy = conn.execute(
+                """
+                SELECT a.id, a.session_id, a.student_id,
+                       COALESCE(a.corrected_status, a.status) AS status
+                FROM attendance a
+                WHERE (a.first_seen IS NOT NULL
+                       OR a.status IN ('Present','Late')
+                       OR a.corrected_status IS NOT NULL)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM attendance_ledger l WHERE l.attendance_id = a.id
+                  )
+                ORDER BY a.id
+                """
+            ).fetchall()
+            for row in legacy:
+                _append_attendance_ledger(
+                    conn,
+                    row["id"],
+                    row["session_id"],
+                    row["student_id"],
+                    row["status"],
+                    "BACKFILL",
+                    "legacy row imported into the hash chain",
+                    created_by="migration",
+                )
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES ('ledger_backfill_done', '1', datetime('now','localtime'))
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value, updated_at = excluded.updated_at
+                """
+            )
+
 
 # ---------------------------------------------------------------------------
 # Phase 1 functions: students and their registration photos
