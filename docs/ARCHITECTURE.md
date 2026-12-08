@@ -38,6 +38,7 @@ flowchart LR
 | `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
 | `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
 | `lecture_summary.py` | Offline, deterministic lecture summary from attendance, movement, CO2 and teacher notes. |
+| `ui_theme.py` + `assets/theme.css` | Front page HTML/CSS components (hero, KPI cards, feature grid) and the stylesheet they use. |
 | `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks, device/IP capture, emergency sidebar banner, daily retention check. |
 | `biometrics.py` | Fernet encryption at rest, decrypt-aware image loading, migration of old photos. |
 | `recognition.py` | Train LBPH model, per-student models, margin check, multi-face recognition. |

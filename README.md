@@ -17,7 +17,9 @@ CLASSRFACE RECOproject/
 ├─ main.py                     # desktop entry point (Tkinter)
 ├─ app_streamlit.py            # browser localhost version
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
-├─ assets/                     # app icons and PWA icons
+├─ ui_theme.py                 # HTML/CSS components (hero, stat cards, feature grid)
+├─ assets/                     # app icons, PWA icons and theme.css
+├─ assets/theme.css            # front page stylesheet (safe to edit)
 ├─ RUN_BROWSER.bat             # batch browser launcher
 ├─ RUN_PWA.bat                 # batch installable-app launcher
 ├─ RUN_DESKTOP.bat             # batch desktop launcher
@@ -186,6 +188,23 @@ database and every sign-in is checked and its counter updated. If TOTP two-facto
 is enabled for the account, the authenticator code is still required. Password
 login always remains available as a fallback. Remove fingerprints at any time
 from the same Security section.
+
+### Front page design (HTML + CSS)
+
+The landing and login screens have a custom look that is kept separate from the
+Python logic:
+
+- `assets/theme.css` - all colours, gradients, cards and responsive rules. Edit
+  this file to restyle the front page; no Python changes needed.
+- `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
+  `section()`, `stat_cards()`, `feature_cards()` and `footer()`. Every value is
+  HTML-escaped before rendering.
+- `app_streamlit.py` and `auth.py` only call those helpers, so registration,
+  login and every other feature behaves exactly as before.
+
+The theme is additive: it polishes buttons, tabs, inputs and progress bars and
+adds the hero banner, KPI cards and feature grid. It never touches the database,
+face data or the other pages.
 
 ---
 

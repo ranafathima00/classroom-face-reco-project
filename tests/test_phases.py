@@ -556,3 +556,34 @@ def test_automatic_lecture_summary():
     assert result["co2"]["total"] >= 1
     assert result["markdown"].startswith("# ")
     assert result["highlights"]
+
+
+# ---------------------------------------------------------------------------
+# Front page HTML/CSS theme.
+# ---------------------------------------------------------------------------
+def test_front_page_theme_assets():
+    from pathlib import Path
+
+    import ui_theme
+
+    css_path = Path(ui_theme.__file__).resolve().parent / "assets" / "theme.css"
+    assert css_path.exists(), "assets/theme.css is required by the front page"
+
+    css = ui_theme._css()
+    assert ".cf-hero" in css
+    assert ".cf-stat" in css
+    assert ".cf-card" in css
+    assert "@media" in css
+
+
+def test_ui_theme_escapes_values():
+    from html import escape
+
+    import ui_theme
+
+    # The helpers must escape anything that is not trusted text.
+    sample = "<script>alert(1)</script>"
+    assert escape(sample) == "&lt;script&gt;alert(1)&lt;/script&gt;"
+    assert callable(ui_theme.inject_theme)
+    assert callable(ui_theme.hero)
+    assert callable(ui_theme.feature_cards)

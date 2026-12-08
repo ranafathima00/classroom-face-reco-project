@@ -245,7 +245,20 @@ def _totp_screen() -> None:
 
 
 def _password_screen() -> None:
-    st.title("Classroom Attendance - Login")
+    # Imported here so auth.py has no import-time dependency on the UI layer.
+    from ui_theme import hero, inject_theme
+
+    inject_theme()
+    hero(
+        title="Welcome back -",
+        highlight="sign in to continue.",
+        subtitle=(
+            "Use a password, your face or your Windows Hello fingerprint to open "
+            "the attendance dashboard."
+        ),
+        eyebrow="Classroom Face Recognition",
+        chips=["Password", "Face login", "Fingerprint (Windows Hello)"],
+    )
     st.caption(
         "Open **http://localhost:8501** for fingerprint login. "
         "Password and face login also work on `127.0.0.1`. "

@@ -29,6 +29,7 @@ from biometrics import encrypt_face_files, load_face_image
 from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
+from ui_theme import feature_cards, footer, hero, inject_theme, section, stat_cards
 
 
 st.set_page_config(
@@ -36,6 +37,9 @@ st.set_page_config(
     page_icon=":camera:",
     layout="wide",
 )
+
+# Front page look: custom CSS from assets/theme.css (also styles the login screen).
+inject_theme()
 
 init_db()
 _user = require_login()
@@ -165,19 +169,91 @@ if st.session_state.last_success:
     st.success(st.session_state.last_success)
     st.session_state.last_success = None
 
-st.title("Student Registration")
-st.caption(
-    "Browser version - running locally at http://localhost:8501. "
-    "Face images stay on this laptop and are ignored by Git."
+hero(
+    title="Smart attendance,",
+    highlight="powered by faces.",
+    subtitle=(
+        "Register students once, then let the camera do the roll call. Recognise "
+        "faces live, apply late/exit rules, export reports and keep an auditable, "
+        "privacy-first record of every class."
+    ),
+    eyebrow="Classroom Face Recognition · Attendance System",
+    chips=[
+        "Installable PWA",
+        "Works offline",
+        "Windows Hello login",
+        "Hash-chain audit",
+        "CO₂ monitoring",
+        "Multi-camera",
+    ],
 )
 
 # Quick dashboard
 students = [dict(r) for r in list_students()]
 sessions = [dict(r) for r in list_sessions()]
-c1, c2, c3 = st.columns(3)
-c1.metric("Registered students", len(students))
-c2.metric("Class sessions", len(sessions))
-c3.metric("Ready for recognition", "Yes" if students else "No")
+stat_cards(
+    [
+        {
+            "label": "Registered students",
+            "value": len(students),
+            "sub": "Face profiles stored on this laptop",
+            "tone": "good" if students else "",
+        },
+        {
+            "label": "Class sessions",
+            "value": len(sessions),
+            "sub": "Scheduled and completed lectures",
+        },
+        {
+            "label": "Recognition status",
+            "value": "Ready" if students else "Not ready",
+            "sub": "Build the model in Phase 2 after registering",
+            "tone": "good" if students else "bad",
+        },
+    ]
+)
+
+feature_cards(
+    "Everything in one dashboard",
+    "The sidebar holds the full workflow. Start with registration on this page.",
+    [
+        {
+            "icon": "🎥",
+            "title": "Live recognition",
+            "text": "Detects several faces at once and labels known students in real time.",
+        },
+        {
+            "icon": "✅",
+            "title": "Attendance rules",
+            "text": "Present, Late, Absent and Left Early are applied from the class timing.",
+        },
+        {
+            "icon": "🔔",
+            "title": "Exit & absence alerts",
+            "text": "Notify teachers when a student leaves, returns or misses a lesson.",
+        },
+        {
+            "icon": "📝",
+            "title": "Automatic summary",
+            "text": "A local AI-style lecture report with highlights and recommendations.",
+        },
+        {
+            "icon": "🌱",
+            "title": "CO₂ & environment",
+            "text": "IoT air-quality readings, ventilation alerts and classroom charts.",
+        },
+        {
+            "icon": "🛡️",
+            "title": "Security & privacy",
+            "text": "Hash-chain ledger, RBAC, tamper alerts and automatic biometric deletion.",
+        },
+    ],
+)
+
+section(
+    "Student registration",
+    "Fill the details on the left, capture photos on the right, then save.",
+)
 st.divider()
 
 details_col, capture_col = st.columns([1, 1.25], gap="large")
@@ -437,6 +513,8 @@ with capture_col:
                 )
 
 st.divider()
-st.caption(
-    "Next phases will use these saved crops to build face encodings and mark attendance."
+footer(
+    "Face images stay on this laptop and are ignored by Git. "
+    "Next, open <strong>Phase 2 - Recognition</strong> to build the model, "
+    "then <strong>Phase 4 - Attendance</strong> to mark a class."
 )
