@@ -575,6 +575,11 @@ def test_front_page_theme_assets():
     assert ".cf-stat" in css
     assert ".cf-card" in css
     assert "stSidebarNavLink" in css
+    assert "App-wide components" in css
+    assert "stAlertContainer" in css
+    assert "stDataFrame" in css
+    assert "stFileUploaderDropzone" in css
+    assert "stDownloadButton" in css
     assert "@media" in css
     assert "prefers-reduced-motion" in css
 
