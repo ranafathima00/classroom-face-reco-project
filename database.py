@@ -702,6 +702,21 @@ def count_face_images(student_id: int) -> int:
         return row["n"]
 
 
+def list_face_paths(student_id: int) -> list[str]:
+    """Return the stored (relative) photo paths for one student.
+
+    Used by the Student Details page to show a profile portrait. The caller
+    should read the bytes through ``biometrics.read_face_bytes`` so encrypted
+    photos are handled transparently.
+    """
+    with db_connection() as conn:
+        rows = conn.execute(
+            "SELECT file_path FROM face_images WHERE student_id = ? ORDER BY id",
+            (student_id,),
+        ).fetchall()
+        return [row["file_path"] for row in rows]
+
+
 # ---------------------------------------------------------------------------
 # Privacy: consent, withdrawal, retention and biometric deletion
 # ---------------------------------------------------------------------------

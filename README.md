@@ -18,8 +18,10 @@ CLASSRFACE RECOproject/
 ├─ app_streamlit.py            # browser localhost version
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
 ├─ ui_theme.py                 # HTML/CSS components (hero, stat cards, feature grid)
-├─ assets/                     # app icons, PWA icons and theme.css
-├─ assets/theme.css            # front page stylesheet (safe to edit)
+├─ ui_student_details.py       # warm-gray "Student Details" profile card
+├─ assets/                     # app icons, PWA icons and stylesheets
+├─ assets/theme.css            # app-wide stylesheet (indigo, safe to edit)
+├─ assets/student_details.css  # page-scoped monochrome profile stylesheet
 ├─ RUN_BROWSER.bat             # batch browser launcher
 ├─ RUN_PWA.bat                 # batch installable-app launcher
 ├─ RUN_DESKTOP.bat             # batch desktop launcher
@@ -212,6 +214,21 @@ modern look. That includes page headings, alerts, tables, select boxes, date
 inputs, sliders, file uploaders, download buttons, charts, forms, code blocks,
 captions, dividers, toasts and tooltips. It never touches the database, face
 data or page logic.
+
+### Student Details page (warm-gray monochrome)
+
+**Student Details** in the sidebar (`pages/13_Student_Details.py`) uses a
+different, page-scoped look inspired by a minimal profile mockup:
+
+- `assets/student_details.css` - warm-gray palette, serif student name, tall
+  grayscale portrait and pill action buttons. The `body:has(.cfd-root)` prefix
+  keeps it on this page only; every other page keeps the indigo theme.
+- `ui_student_details.py` - `inject_details_theme()`, `profile_card()` and
+  `empty_card()`. All names, facts and photo URIs are HTML-escaped.
+- Teachers/admins pick a student; a student account sees only its own record.
+  **Update** edits name / roll / ID / class (admin only) and **Log** shows the
+  student's attendance history. Photos are read through
+  `biometrics.read_face_bytes`, so encrypted photos work too.
 
 ---
 

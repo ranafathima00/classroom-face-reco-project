@@ -1,0 +1,367 @@
+/* ==========================================================================
+   Student Details - warm-gray monochrome profile page (page-scoped)
+   --------------------------------------------------------------------------
+   This stylesheet is injected only by pages/13_Student_Details.py. The
+   body:has(.cfd-root) prefix keeps the palette on that page: when you open a
+   different page the marker element disappears and the indigo theme returns.
+   ========================================================================== */
+
+/* Palette override: every var(--cf-*) rule in theme.css follows along. */
+body:has(.cfd-root) .stApp {
+    --cf-brand: #34322d;
+    --cf-brand-2: #57544d;
+    --cf-accent: #8b877e;
+    --cf-grad: linear-gradient(135deg, #34322d 0%, #57544d 60%, #8b877e 100%);
+    --cf-grad-soft: linear-gradient(
+        135deg,
+        rgba(52, 50, 45, 0.10),
+        rgba(139, 135, 126, 0.10)
+    );
+
+    --cf-ink: #23221d;
+    --cf-muted: #767268;
+    --cf-surface: #f7f5f0;
+    --cf-surface-2: #f1eee8;
+    --cf-line: #dcd8cf;
+    --cf-canvas: #e8e5de;
+
+    background:
+        radial-gradient(900px 460px at 88% -10%, rgba(255, 255, 255, 0.65), transparent 60%),
+        radial-gradient(700px 420px at 0% 105%, rgba(120, 115, 104, 0.16), transparent 60%),
+        var(--cf-canvas);
+}
+
+body:has(.cfd-root) [data-testid="stMainBlockContainer"] {
+    max-width: 1240px;
+    padding-top: 1.5rem;
+    padding-bottom: 3rem;
+}
+
+/* Sidebar: warm paper instead of the indigo glass */
+body:has(.cfd-root) [data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #f4f2ed 0%, #ebe8e1 58%, #e3dfd7 100%);
+    border-right: 1px solid var(--cf-line);
+    box-shadow: 12px 0 40px -32px rgba(35, 34, 29, 0.45);
+}
+
+body:has(.cfd-root) [data-testid="stSidebarHeader"] img {
+    filter: grayscale(1);
+}
+
+body:has(.cfd-root) [data-testid="stSidebarNavLink"] {
+    color: #5c594f;
+}
+
+body:has(.cfd-root) [data-testid="stSidebarNavLink"]:hover {
+    background: rgba(52, 50, 45, 0.07);
+    border-color: rgba(52, 50, 45, 0.18);
+    color: #23221d;
+}
+
+body:has(.cfd-root) [data-testid="stSidebarNavLink"][aria-current="page"] {
+    background: linear-gradient(135deg, rgba(52, 50, 45, 0.15), rgba(139, 135, 126, 0.15));
+    border-color: rgba(52, 50, 45, 0.30);
+    color: #23221d;
+    box-shadow: inset 3px 0 0 0 #34322d;
+}
+
+body:has(.cfd-root) [data-testid="stSidebarNavViewButton"] {
+    color: #34322d;
+    border-color: rgba(52, 50, 45, 0.32);
+    background: rgba(52, 50, 45, 0.04);
+}
+
+body:has(.cfd-root) [data-testid="stSidebarNavViewButton"]:hover {
+    background: rgba(52, 50, 45, 0.09);
+    border-color: rgba(52, 50, 45, 0.55);
+}
+
+body:has(.cfd-root) [data-testid="stSidebarCollapseButton"] button:hover {
+    background: rgba(52, 50, 45, 0.08);
+    color: #23221d;
+}
+
+body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] {
+    background: rgba(52, 50, 45, 0.06);
+    border-color: rgba(52, 50, 45, 0.14);
+    color: #5c594f;
+}
+
+/* --------------------------------------------------------------------------
+   Profile card
+   -------------------------------------------------------------------------- */
+.cfd-wrap {
+    margin: 0 0 1.1rem;
+}
+
+.cfd-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.8fr);
+    gap: 2.4rem;
+    align-items: center;
+    padding: 2.3rem 2.3rem 2.5rem;
+    border-radius: 34px;
+    background: linear-gradient(160deg, #fbf9f5 0%, #f2efe9 100%);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    box-shadow:
+        0 40px 80px -56px rgba(35, 34, 29, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    animation: cfd-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes cfd-rise {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.cfd-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #8b877e;
+}
+
+.cfd-eyebrow::before {
+    content: "";
+    width: 26px;
+    height: 1px;
+    background: #b6b1a6;
+}
+
+.cfd-title {
+    margin: 0.85rem 0 0;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(1.7rem, 2.5vw, 2.4rem);
+    font-weight: 400;
+    letter-spacing: -0.015em;
+    color: #23221d;
+}
+
+.cfd-name {
+    margin: 0.35rem 0 1.3rem;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(2.5rem, 4.4vw, 4rem);
+    font-weight: 400;
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+    color: #1f1e19;
+}
+
+.cfd-name .cfd-soft {
+    color: #8b877e;
+}
+
+.cfd-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem 1.5rem;
+    max-width: 520px;
+}
+
+.cfd-meta .k {
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #9a958a;
+}
+
+.cfd-meta .v {
+    margin-top: 0.22rem;
+    font-size: 0.97rem;
+    font-weight: 600;
+    color: #2c2b25;
+}
+
+.cfd-rule {
+    height: 1px;
+    margin: 1.5rem 0 1.2rem;
+    background: linear-gradient(90deg, #d8d3c8, rgba(216, 211, 200, 0));
+}
+
+.cfd-note {
+    max-width: 48ch;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: #767268;
+}
+
+.cfd-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1.15rem;
+}
+
+.cfd-tag {
+    padding: 0.32rem 0.78rem;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: #4a473f;
+    background: #eeeae2;
+    border: 1px solid #ddd8ce;
+}
+
+/* Portrait */
+.cfd-photo {
+    position: relative;
+}
+
+.cfd-photo img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    max-height: 430px;
+    object-fit: cover;
+    border-radius: 26px;
+    filter: grayscale(1) contrast(1.03);
+    box-shadow: 0 34px 60px -36px rgba(35, 34, 29, 0.6);
+}
+
+.cfd-photo.empty {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    max-height: 430px;
+    border-radius: 26px;
+    background: #e6e2da;
+    border: 1px dashed #c9c4b8;
+    color: #9a958a;
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.cfd-photo-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.8rem;
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #9a958a;
+}
+
+.cfd-photo-meta strong {
+    color: #5c594f;
+    font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Streamlit widgets on this page
+   -------------------------------------------------------------------------- */
+body:has(.cfd-root) [data-testid="stWidgetLabel"] p {
+    font-size: 0.64rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #8b877e;
+}
+
+body:has(.cfd-root) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+    background: #f7f5f0;
+    border-color: #d8d3c8 !important;
+    border-radius: 14px !important;
+}
+
+body:has(.cfd-root) [data-testid="stSelectbox"] [data-baseweb="select"] > div:hover {
+    border-color: rgba(52, 50, 45, 0.45) !important;
+}
+
+body:has(.cfd-root) .stButton > button,
+body:has(.cfd-root) .stFormSubmitButton > button,
+body:has(.cfd-root) [data-testid="stFormSubmitButton"] button {
+    border-radius: 999px;
+    padding: 0.58rem 1.6rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f7f5f0;
+    background: linear-gradient(135deg, #34322d, #57544d);
+    border: 1px solid transparent;
+    box-shadow: 0 16px 30px -18px rgba(35, 34, 29, 0.7);
+}
+
+body:has(.cfd-root) .stButton > button[kind="secondary"] {
+    color: #34322d;
+    background: transparent;
+    border: 1px solid #c9c4b8;
+    box-shadow: none;
+}
+
+body:has(.cfd-root) .stButton > button[kind="secondary"]:hover {
+    background: rgba(52, 50, 45, 0.06);
+    border-color: rgba(52, 50, 45, 0.4);
+}
+
+body:has(.cfd-root) .stButton > button:hover {
+    filter: brightness(1.06);
+}
+
+body:has(.cfd-root) .stTabs [role="tablist"] {
+    background: #e9e5dd;
+    border-color: #dcd8cf;
+}
+
+body:has(.cfd-root) .stTabs [data-testid="stTab"][aria-selected="true"] {
+    background: #fbf9f5;
+    color: #23221d;
+}
+
+body:has(.cfd-root) .stTabs [data-testid="stTab"][aria-selected="true"] p {
+    color: #23221d;
+}
+
+body:has(.cfd-root) [data-testid="stDataFrame"] [role="columnheader"] {
+    background: #efece5;
+}
+
+body:has(.cfd-root) [data-testid="stExpander"] {
+    background: #f7f5f0;
+}
+
+body:has(.cfd-root) [data-testid="stProgress"] > div > div > div > div {
+    background: linear-gradient(135deg, #34322d, #8b877e);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+    .cfd-card {
+        grid-template-columns: 1fr;
+        gap: 1.8rem;
+        padding: 1.8rem 1.6rem 2rem;
+        border-radius: 26px;
+    }
+
+    .cfd-photo {
+        order: -1;
+        max-width: 340px;
+    }
+}
+
+@media (max-width: 560px) {
+    .cfd-meta {
+        grid-template-columns: 1fr;
+    }
+
+    .cfd-name {
+        font-size: 2.5rem;
+    }
+}

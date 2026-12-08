@@ -599,3 +599,50 @@ def test_ui_theme_escapes_values():
     assert callable(ui_theme.inject_theme)
     assert callable(ui_theme.hero)
     assert callable(ui_theme.feature_cards)
+
+
+# ---------------------------------------------------------------------------
+# Student Details page (warm-gray monochrome profile).
+# ---------------------------------------------------------------------------
+def test_student_details_page_assets():
+    from pathlib import Path
+
+    import ui_student_details
+
+    root = Path(ui_student_details.__file__).resolve().parent
+    page = root / "pages" / "13_Student_Details.py"
+    css_path = root / "assets" / "student_details.css"
+    assert page.exists(), "pages/13_Student_Details.py renders the profile page"
+    assert css_path.exists(), "assets/student_details.css is required"
+
+    css = ui_student_details._css()
+    assert "body:has(.cfd-root)" in css, "styles must stay page-scoped"
+    assert ".cfd-card" in css
+    assert ".cfd-name" in css
+    assert ".cfd-photo" in css
+    assert "@media" in css
+
+    source = page.read_text(encoding="utf-8")
+    assert "require_login" in source
+    assert "profile_card" in source
+    assert "update_student" in source
+
+    assert callable(ui_student_details.inject_details_theme)
+    assert callable(ui_student_details.profile_card)
+    assert callable(ui_student_details.empty_card)
+
+
+def test_student_details_name_and_photo_escaping():
+    import ui_student_details
+
+    sample = "Mitchell C. Shay"
+    rendered = ui_student_details._name_html(sample)
+    assert "Mitchell C." in rendered
+    # The last word is muted with a span and the whole value is escaped.
+    assert '<span class="cfd-soft">Shay</span>' in rendered
+
+    hostile = '<b>Rana</b> "X"'
+    escaped = ui_student_details._name_html(hostile)
+    assert "<b>" not in escaped
+    assert "&lt;b&gt;" in escaped
+    assert "&quot;" in escaped
