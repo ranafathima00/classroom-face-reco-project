@@ -626,6 +626,19 @@ def test_ui_theme_escapes_values():
     assert callable(ui_theme.inject_theme)
     assert callable(ui_theme.hero)
     assert callable(ui_theme.feature_cards)
+    assert callable(ui_theme.site_header)
+    assert callable(ui_theme.workflow)
+    assert callable(ui_theme.callout)
+    assert callable(ui_theme.site_footer)
+
+    # Links and section anchors are escaped before they reach the page.
+    links = ui_theme._action_links([("Register", "#registration")])
+    assert 'href="#registration"' in links
+    hostile = ui_theme._action_links([('"><script>x</script>', '"><script>y</script>')])
+    assert "<script>" not in hostile
+    header = ui_theme._section_header("Workflow", eyebrow="Steps", anchor="workflow")
+    assert 'id="workflow"' in header
+    assert "cf-kicker" in header
 
 
 # ---------------------------------------------------------------------------

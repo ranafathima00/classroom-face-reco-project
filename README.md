@@ -17,7 +17,7 @@ CLASSRFACE RECOproject/
 ├─ main.py                     # desktop entry point (Tkinter)
 ├─ app_streamlit.py            # browser localhost version
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
-├─ ui_theme.py                 # HTML/CSS components (hero, stat cards, feature grid)
+├─ ui_theme.py                 # HTML/CSS components (site header, hero, workflow, cards, footer)
 ├─ ui_student_details.py       # warm-gray "Student Details" profile card
 ├─ assets/                     # app icons, PWA icons and stylesheets
 ├─ assets/theme.css            # app-wide stylesheet (warm gray, safe to edit)
@@ -206,21 +206,29 @@ Python logic:
   a real photo instead, save it as `assets/classroom.jpg` (or `.jpeg`, `.png`,
   `.webp`) and restart the app; the hero picks it up automatically.
 - `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
-  `section()`, `stat_cards()`, `feature_cards()` and `footer()`. `hero()` takes
-  an optional local image and embeds it as a base64 data URI. Every value is
-  HTML-escaped before rendering.
+  `site_header()`, `workflow()`, `section()`, `stat_cards()`, `feature_cards()`,
+  `callout()`, `site_footer()` and `footer()`. `hero()` takes an optional local
+  image and embeds it as a base64 data URI. Every value is HTML-escaped before
+  rendering.
 - `app_streamlit.py` and `auth.py` only call those helpers, so registration,
   login and every other feature behaves exactly as before.
 
 The theme is additive: it polishes buttons, tabs, inputs and progress bars and
-adds the split hero banner (copy on the left, classroom illustration on the
-right), KPI cards and feature grid. It also styles the sidebar
-(logo, pill navigation with an active accent, profile chips and a full-width log
-out button) and is injected by `require_login()`, so every page uses the same
-warm-gray look. That includes page headings, alerts, tables, select boxes, date
-inputs, sliders, file uploaders, download buttons, charts, forms, code blocks,
-captions, dividers, toasts and tooltips. It never touches the database, face
-data or page logic.
+turns the front page into a website-style landing page. That includes:
+
+- a brand bar with in-page anchor links (`#workflow`, `#platform`,
+  `#registration`) and a "Local-first" status pill;
+- a split hero with two calls to action, a KPI band and a numbered four-step
+  workflow;
+- a six-card platform grid, the registration form, and a dark privacy callout;
+- a multi-column footer linking the main pages and the security/privacy views.
+
+It also styles the sidebar (logo, pill navigation with an active accent, profile
+chips and a full-width log out button) and is injected by `require_login()`, so
+every page uses the same warm-gray look. That includes page headings, alerts,
+tables, select boxes, date inputs, sliders, file uploaders, download buttons,
+charts, forms, code blocks, captions, dividers, toasts and tooltips. It never
+touches the database, face data or page logic.
 
 ### Student Details page (warm-gray monochrome)
 

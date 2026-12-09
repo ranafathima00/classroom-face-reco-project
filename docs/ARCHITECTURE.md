@@ -38,7 +38,7 @@ flowchart LR
 | `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
 | `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
 | `lecture_summary.py` | Offline, deterministic lecture summary from attendance, movement, CO2 and teacher notes. |
-| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (split hero, KPI cards, feature grid) and the warm-gray stylesheet they use. |
+| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (brand bar, split hero with CTA links, KPI band, numbered workflow, feature grid, dark callout, multi-column footer) and the warm-gray stylesheet they use. |
 | `assets/classroom.svg` | Offline warm monochrome classroom illustration embedded as the hero image. A supplied `assets/classroom.jpg` / `.png` / `.webp` takes priority automatically. |
 | `ui_student_details.py` + `assets/student_details.css` | Page-scoped Student Details profile layout (serif name, grayscale portrait, Update/Log actions). |
 | `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks, device/IP capture, emergency sidebar banner, daily retention check. |

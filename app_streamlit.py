@@ -29,7 +29,16 @@ from biometrics import encrypt_face_files, load_face_image
 from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
-from ui_theme import feature_cards, footer, hero, section, stat_cards
+from ui_theme import (
+    callout,
+    feature_cards,
+    hero,
+    section,
+    site_footer,
+    site_header,
+    stat_cards,
+    workflow,
+)
 
 
 st.set_page_config(
@@ -144,6 +153,17 @@ def draw_bbox(frame: np.ndarray, count: int, bbox) -> np.ndarray:
 
 initialise_state()
 
+site_header(
+    brand="Classroom Face",
+    tagline="Attendance system",
+    links=[
+        ("How it works", "#workflow"),
+        ("Platform", "#platform"),
+        ("Register", "#registration"),
+    ],
+    badge="Local-first",
+)
+
 # Clear the form for the NEXT student after a successful save.
 # This must happen BEFORE widgets are created, otherwise Streamlit does not
 # allow their session_state keys to be changed.
@@ -183,6 +203,10 @@ hero(
         "CO₂ monitoring",
         "Multi-camera",
     ],
+    actions=[
+        ("Register a student", "#registration"),
+        ("Open dashboard", "/Teacher_Dashboard"),
+    ],
 )
 
 # Quick dashboard
@@ -208,6 +232,31 @@ stat_cards(
             "tone": "good" if students else "bad",
         },
     ]
+)
+
+workflow(
+    "From enrolment to report in four steps",
+    [
+        {
+            "title": "Register",
+            "text": "Add a student, capture a few face photos and record guardian consent.",
+        },
+        {
+            "title": "Build the model",
+            "text": "Train the recogniser locally in Phase 2 — no cloud upload needed.",
+        },
+        {
+            "title": "Take attendance",
+            "text": "Open a class session and let the camera mark Present, Late or Absent.",
+        },
+        {
+            "title": "Review & export",
+            "text": "Check dashboards, lecture summaries and downloadable PDF/Excel reports.",
+        },
+    ],
+    subtitle="A calm, repeatable workflow that runs entirely on this laptop.",
+    eyebrow="Workflow",
+    anchor="workflow",
 )
 
 feature_cards(
@@ -245,11 +294,15 @@ feature_cards(
             "text": "Hash-chain ledger, RBAC, tamper alerts and automatic biometric deletion.",
         },
     ],
+    eyebrow="Platform",
+    anchor="platform",
 )
 
 section(
     "Student registration",
     "Fill the details on the left, capture photos on the right, then save.",
+    eyebrow="Get started",
+    anchor="registration",
 )
 st.divider()
 
@@ -510,8 +563,55 @@ with capture_col:
                 )
 
 st.divider()
-footer(
-    "Face images stay on this laptop and are ignored by Git. "
-    "Next, open <strong>Phase 2 - Recognition</strong> to build the model, "
-    "then <strong>Phase 4 - Attendance</strong> to mark a class."
+
+callout(
+    "Privacy by default",
+    "Face data stays on this laptop.",
+    (
+        "Recognition, attendance rules, summaries and reports run locally. "
+        "Consent is recorded at registration, can be withdrawn at any time, and "
+        "biometric retention is controlled from the Privacy page."
+    ),
+    points=["Encrypted photos", "Hash-chain audit", "Consent-aware retention"],
+    actions=[("Open privacy controls", "/Privacy"), ("Read the security model", "/Security")],
+)
+
+site_footer(
+    "Classroom Face",
+    (
+        "An offline-first attendance system for modern classrooms. Register once, "
+        "then let local face recognition handle the roll call."
+    ),
+    columns=[
+        (
+            "Product",
+            [
+                ("Register a student", "/"),
+                ("Live recognition", "/Phase3_Live_Recognition"),
+                ("Attendance", "/Phase4_Attendance"),
+                ("Reports", "/Phase7_Report"),
+            ],
+        ),
+        (
+            "Trust",
+            [
+                ("Security", "/Security"),
+                ("Privacy", "/Privacy"),
+                ("Student details", "/Student_Details"),
+                ("Teacher dashboard", "/Teacher_Dashboard"),
+            ],
+        ),
+        (
+            "Start here",
+            [
+                ("How it works", "#workflow"),
+                ("Platform", "#platform"),
+                ("Registration form", "#registration"),
+            ],
+        ),
+    ],
+    note=(
+        "Face images stay on this laptop and are ignored by Git. "
+        "Build the model in Phase 2, then mark a class in Phase 4."
+    ),
 )

@@ -100,6 +100,19 @@ def _image_data_uri(path: str | Path) -> str:
         return ""
 
 
+def _action_links(actions: Sequence[tuple[str, str]], extra_class: str = "") -> str:
+    """Render ``(label, href)`` pairs as pill links."""
+    if not actions:
+        return ""
+    classes = f"cf-actions {extra_class}".strip()
+    links = "".join(
+        f'<a class="cf-btn{" secondary" if index else ""}" '
+        f'href="{escape(str(href), quote=True)}">{escape(str(label))}</a>'
+        for index, (label, href) in enumerate(actions)
+    )
+    return f'<div class="{classes}">{links}</div>'
+
+
 def hero(
     title: str,
     highlight: str = "",
@@ -109,12 +122,14 @@ def hero(
     image: str | Path | None | object = _AUTO_IMAGE,
     image_alt: str = "A quiet classroom with rows of desks and a tall window",
     image_caption: str = "Live classroom",
+    actions: Sequence[tuple[str, str]] = (),
 ) -> None:
     """Render the split hero banner at the top of a page.
 
     The left side holds the copy; the right side shows the classroom image.
     By default the hero uses ``assets/classroom.jpg`` when present, otherwise
     the bundled illustration. Pass ``image=None`` to render the copy alone.
+    ``actions`` is a sequence of ``(label, href)`` call-to-action links.
     """
     chip_html = "".join(f'<span class="cf-chip">{escape(str(c))}</span>' for c in chips)
     highlight_html = f" <span>{escape(highlight)}</span>" if highlight else ""
@@ -124,6 +139,7 @@ def hero(
         else ""
     )
     subtitle_html = f"<p>{escape(subtitle)}</p>" if subtitle else ""
+    actions_html = _action_links(actions, "cf-hero-actions")
 
     if image is _AUTO_IMAGE:
         image = hero_image_path()
@@ -157,6 +173,7 @@ def hero(
                     <h1>{escape(title)}{highlight_html}</h1>
                     {subtitle_html}
                     <div class="cf-chips">{chip_html}</div>
+                    {actions_html}
                 </div>
                 {media_html}
             </div>
@@ -165,16 +182,160 @@ def hero(
     )
 
 
-def section(title: str, subtitle: str = "", center: bool = False) -> None:
-    """Render a section heading above a block of widgets."""
+def _section_header(
+    title: str,
+    subtitle: str = "",
+    eyebrow: str = "",
+    center: bool = False,
+    anchor: str = "",
+) -> str:
+    """Build the shared kicker + heading + subtitle markup."""
+    anchor_attr = f' id="{escape(anchor, quote=True)}"' if anchor else ""
+    eyebrow_html = (
+        f'<div class="cf-kicker"><span></span>{escape(eyebrow)}</div>'
+        if eyebrow
+        else ""
+    )
     subtitle_html = f"<p>{escape(subtitle)}</p>" if subtitle else ""
     extra = " center" if center else ""
+    return (
+        f'<div class="cf-section{extra}"{anchor_attr}>'
+        f"{eyebrow_html}"
+        f"<h2>{escape(title)}</h2>"
+        f"{subtitle_html}"
+        "</div>"
+    )
+
+
+def section(
+    title: str,
+    subtitle: str = "",
+    center: bool = False,
+    eyebrow: str = "",
+    anchor: str = "",
+) -> None:
+    """Render a section heading above a block of widgets."""
+    st.html(_section_header(title, subtitle, eyebrow, center, anchor))
+
+
+def site_header(
+    brand: str,
+    tagline: str = "",
+    links: Sequence[tuple[str, str]] = (),
+    badge: str = "",
+    home: str = "/",
+) -> None:
+    """Render a modern top brand bar with in-page links and a status pill."""
+    link_html = "".join(
+        f'<a href="{escape(str(href), quote=True)}">{escape(str(label))}</a>'
+        for label, href in links
+    )
+    nav_html = f'<nav class="cf-site-nav">{link_html}</nav>' if link_html else ""
+    tagline_html = f"<small>{escape(tagline)}</small>" if tagline else ""
+    badge_html = (
+        f'<span class="cf-site-pill"><span class="cf-live-dot"></span>{escape(badge)}</span>'
+        if badge
+        else ""
+    )
     st.html(
         f"""
-        <div class="cf-section{extra}">
-            <h2>{escape(title)}</h2>
-            {subtitle_html}
-        </div>
+        <header class="cf-site-head">
+            <a class="cf-brand" href="{escape(str(home), quote=True)}">
+                <span class="cf-brand-mark">CF</span>
+                <span class="cf-brand-text">
+                    <strong>{escape(brand)}</strong>
+                    {tagline_html}
+                </span>
+            </a>
+            {nav_html}
+            {badge_html}
+        </header>
+        """
+    )
+
+
+def workflow(
+    title: str,
+    steps: Sequence[Mapping[str, str]],
+    subtitle: str = "",
+    eyebrow: str = "",
+    center: bool = False,
+    anchor: str = "",
+) -> None:
+    """Render numbered steps joined by a rule, like a product how-it-works row."""
+    cards = "".join(
+        '<article class="cf-step">'
+        f'<span class="n">{index:02d}</span>'
+        f'<h3>{escape(str(step.get("title", "")))}</h3>'
+        f'<p>{escape(str(step.get("text", "")))}</p>'
+        "</article>"
+        for index, step in enumerate(steps, start=1)
+    )
+    st.html(
+        _section_header(title, subtitle, eyebrow, center, anchor)
+        + f'<div class="cf-steps">{cards}</div>'
+    )
+
+
+def callout(
+    eyebrow: str,
+    title: str,
+    text: str,
+    actions: Sequence[tuple[str, str]] = (),
+    points: Sequence[str] = (),
+) -> None:
+    """Render a dark, high-contrast band with a short privacy/trust message."""
+    points_html = "".join(f"<li>{escape(str(point))}</li>" for point in points)
+    points_html = f'<ul class="cf-callout-points">{points_html}</ul>' if points_html else ""
+    st.html(
+        f"""
+        <section class="cf-callout">
+            <span class="cf-orb cf-orb-a"></span>
+            <div class="cf-callout-body">
+                <div class="cf-eyebrow"><span class="cf-dot"></span>{escape(eyebrow)}</div>
+                <h2>{escape(title)}</h2>
+                <p>{escape(text)}</p>
+                {points_html}
+                {_action_links(actions, "cf-callout-actions")}
+            </div>
+        </section>
+        """
+    )
+
+
+def site_footer(
+    brand: str,
+    tagline: str = "",
+    columns: Sequence[tuple[str, Sequence[tuple[str, str]]]] = (),
+    note: str = "",
+    home: str = "/",
+) -> None:
+    """Render a multi-column site footer with brand, links and a small note."""
+    column_html = ""
+    for heading, links in columns:
+        link_html = "".join(
+            f'<li><a href="{escape(str(href), quote=True)}">{escape(str(label))}</a></li>'
+            for label, href in links
+        )
+        column_html += (
+            f'<div class="cf-foot-col"><h3>{escape(str(heading))}</h3>'
+            f"<ul>{link_html}</ul></div>"
+        )
+    note_html = f'<p class="cf-foot-note">{escape(note)}</p>' if note else ""
+    tagline_html = f"<p>{escape(tagline)}</p>" if tagline else ""
+    st.html(
+        f"""
+        <footer class="cf-site-foot">
+            <div class="cf-foot-brand">
+                <a class="cf-brand" href="{escape(str(home), quote=True)}">
+                    <span class="cf-brand-mark">CF</span>
+                    <span class="cf-brand-text"><strong>{escape(brand)}</strong></span>
+                </a>
+                {tagline_html}
+            </div>
+            <div class="cf-foot-cols">{column_html}</div>
+            {note_html}
+        </footer>
         """
     )
 
@@ -208,7 +369,12 @@ def stat_cards(
 
 
 def feature_cards(
-    title: str, subtitle: str, items: Sequence[Mapping[str, str]]
+    title: str,
+    subtitle: str,
+    items: Sequence[Mapping[str, str]],
+    eyebrow: str = "",
+    center: bool = False,
+    anchor: str = "",
 ) -> None:
     """Render a responsive grid of feature cards.
 
@@ -223,12 +389,9 @@ def feature_cards(
             f'<p>{escape(str(item.get("text", "")))}</p>'
             "</article>"
         )
-    subtitle_html = f"<p>{escape(subtitle)}</p>" if subtitle else ""
     st.html(
-        '<div class="cf-section">'
-        f"<h2>{escape(title)}</h2>{subtitle_html}"
-        "</div>"
-        f'<div class="cf-grid">{"".join(cards)}</div>'
+        _section_header(title, subtitle, eyebrow, center, anchor)
+        + f'<div class="cf-grid">{"".join(cards)}</div>'
     )
 
 
