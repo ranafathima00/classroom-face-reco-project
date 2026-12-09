@@ -179,12 +179,19 @@ def create_desktop_shortcut() -> Path:
     desktop.mkdir(parents=True, exist_ok=True)
     shortcut = desktop / "Classroom Attendance.lnk"
 
-    if getattr(sys, "frozen", False):
+    # Prefer the local Python launcher when the source is present. It avoids a
+    # console window and still works when Windows blocks unsigned EXEs.
+    pythonw = BASE / ".venv" / "Scripts" / "pythonw.exe"
+    source = BASE / "launcher.py"
+    if pythonw.exists() and source.exists():
+        target = pythonw
+        arguments = f'"{source}"'
+    elif getattr(sys, "frozen", False):
         target = Path(sys.executable).resolve()
         arguments = ""
     else:
         target = PYTHON_EXE
-        arguments = f'"{Path(__file__).resolve()}"'
+        arguments = f'"{source}"'
 
     icon = ICON_FILE if ICON_FILE.exists() else target
     script = (
