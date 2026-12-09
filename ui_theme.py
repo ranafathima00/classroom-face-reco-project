@@ -203,7 +203,7 @@ def hero(
         media_html = (
             f'<figure class="{media_class}">'
             f'<img src="{escape(image_uri, quote=True)}" '
-            f'alt="{escape(image_alt, quote=True)}" loading="lazy">'
+            f'alt="{escape(image_alt, quote=True)}" decoding="async">'
             f"{caption_html}"
             "</figure>"
         )
