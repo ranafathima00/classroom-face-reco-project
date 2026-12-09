@@ -803,6 +803,7 @@ see it.
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
 | Login says wrong username/password | Open `http://localhost:8501`, use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
 | Login page keeps coming back | You are probably on an old tab/server. Close the tab, stop extra Python windows, then run `RUN_BROWSER.bat` again. |
+| New design still not showing | Close the installed PWA window, open `http://localhost:8501` and press **Ctrl+F5**. The header pill should read **V1.0.0 · LOCAL-FIRST** and the footer should show `Build 1.0.0 · 2026-12-09`. If not, an old server is still on port 8501; stop it and restart. |
 
 ---
 

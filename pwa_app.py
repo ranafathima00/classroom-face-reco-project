@@ -79,7 +79,7 @@ SERVICE_WORKER = """\
  * server briefly restarts. Streamlit's own requests are network-first, so the
  * UI never shows stale data.
  */
-const CACHE_NAME = "classroom-attendance-shell-v1";
+const CACHE_NAME = "classroom-attendance-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
