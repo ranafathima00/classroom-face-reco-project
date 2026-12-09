@@ -3,7 +3,8 @@
 Double-click the built EXE (or run this file) to:
 
 1. Start the local Streamlit server (if it is not already running).
-2. Open the app in your default browser at http://localhost:8501 .
+2. Open the app in its own borderless app window at http://localhost:8501
+   (Edge or Chrome ``--app`` mode), with the normal browser as a fallback.
 3. Show a small window with "Open app again", "Create desktop shortcut"
    and "Stop server & exit".
 
@@ -11,6 +12,7 @@ The app is opened at ``localhost`` (not ``127.0.0.1``) because browsers only
 allow Windows Hello / WebAuthn fingerprint login on ``localhost``.
 """
 
+import os
 import socket
 import subprocess
 import sys
@@ -27,6 +29,73 @@ PORT = 8501
 # fingerprint (WebAuthn) login is allowed by the browser.
 HOST = "127.0.0.1"
 URL = f"http://localhost:{PORT}"
+
+# Chromium browsers can open a site without tabs or an address bar, which makes
+# the local site feel like a normal desktop app. Edge ships with Windows, Chrome
+# is optional, and the default browser is the fallback.
+BROWSER_CANDIDATES = (
+    (
+        Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)"))
+        / "Microsoft/Edge/Application/msedge.exe"
+    ),
+    (
+        Path(os.environ.get("PROGRAMFILES", "C:/Program Files"))
+        / "Microsoft/Edge/Application/msedge.exe"
+    ),
+    (
+        Path(os.environ.get("PROGRAMFILES", "C:/Program Files"))
+        / "Google/Chrome/Application/chrome.exe"
+    ),
+    (
+        Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)"))
+        / "Google/Chrome/Application/chrome.exe"
+    ),
+    (
+        Path(os.environ.get("LOCALAPPDATA", ""))
+        / "Google/Chrome/Application/chrome.exe"
+    ),
+)
+
+
+def find_app_browser() -> Path | None:
+    """Return an Edge/Chrome executable that supports ``--app`` mode."""
+    for candidate in BROWSER_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+
+    # Last resort: browsers registered on PATH (for unusual installs).
+    for name in ("msedge.exe", "chrome.exe"):
+        from shutil import which
+
+        found = which(name)
+        if found:
+            return Path(found)
+    return None
+
+
+def open_app_window() -> bool:
+    """Open the app in a borderless browser app window.
+
+    Returns True when an Edge/Chrome app window was launched. Falls back to the
+    user's default browser, so the launcher always opens *something*.
+    """
+    browser = find_app_browser()
+    if browser is not None:
+        try:
+            subprocess.Popen(
+                [
+                    str(browser),
+                    f"--app={URL}",
+                    "--window-size=1360,900",
+                ],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return True
+        except OSError:
+            pass
+
+    webbrowser.open(URL)
+    return False
 
 
 def project_dir() -> Path:
@@ -140,7 +209,7 @@ class LauncherWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Classroom Attendance")
-        self.root.geometry("480x280")
+        self.root.geometry("500x300")
         self.root.resizable(False, False)
         if ICON_FILE.exists():
             try:
@@ -168,10 +237,10 @@ class LauncherWindow:
 
         tk.Label(
             root,
-            text="In Chrome/Edge use the Install icon in the address bar to add it as an app.",
+            text="Opens in its own app window (Edge or Chrome), no address bar.",
             font=("Segoe UI", 8),
             fg="#777777",
-            wraplength=440,
+            wraplength=460,
         ).pack(pady=(0, 2))
 
         tk.Label(root, textvariable=self.status, wraplength=440).pack(pady=4)
@@ -184,7 +253,7 @@ class LauncherWindow:
             text="Open app again",
             width=18,
             state="disabled",
-            command=lambda: webbrowser.open(URL),
+            command=self.on_open,
         )
         self.open_button.pack(side=tk.LEFT, padx=5)
 
@@ -205,6 +274,11 @@ class LauncherWindow:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         threading.Thread(target=self._startup_worker, daemon=True).start()
         self.root.after(300, self._check_worker)
+
+    def on_open(self) -> None:
+        """Open the running app in a fresh app window."""
+        if not open_app_window():
+            self.status.set(f"Opened in your browser: {URL}")
 
     def on_shortcut(self) -> None:
         try:
@@ -238,8 +312,13 @@ class LauncherWindow:
 
         kind, message = self.result
         if kind == "ok":
-            webbrowser.open(URL)
-            self.status.set(f"{message}\nOpen this link: {URL}")
+            in_app_window = open_app_window()
+            window_note = (
+                "Opened in an app window."
+                if in_app_window
+                else "Opened in your default browser."
+            )
+            self.status.set(f"{message}\n{window_note} Link: {URL}")
             self.open_button.configure(state="normal")
         else:
             messagebox.showerror("Launcher error", message)

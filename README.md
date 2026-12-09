@@ -7,8 +7,9 @@ classroom CO₂ and exports PDF/Excel reports. Recognition, storage and reports
 all run on this machine: no cloud calls, no GPU and no biometric upload.
 
 **Status:** all planned phases are implemented and tested on the SQLite
-backend. The Streamlit browser app is the primary interface; the Tkinter
-registration window remains as a desktop fallback.
+backend. The Streamlit interface is the primary app, opened in its own
+borderless browser window by `RUN_APP.bat`; the Tkinter registration window
+remains as a desktop fallback.
 
 What the system does end to end:
 
@@ -42,8 +43,9 @@ theme is injected into every page.
 CLASSRFACE RECOproject/
 ├─ app_streamlit.py            # landing page + student registration
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
+├─ make_icons.py               # regenerates the warm-gray app/PWA icons
 ├─ main.py                     # desktop entry point (Tkinter)
-├─ launcher.py                 # Python source for the EXE launcher
+├─ launcher.py                 # Python source for the EXE launcher (app-window mode)
 ├─ auto_attendance.py          # timed automatic attendance helpers
 ├─ ui_theme.py                 # HTML/CSS components and inline SVG icon set
 ├─ ui_student_details.py       # warm-gray Student Details profile card
@@ -128,7 +130,9 @@ If `python -m venv .venv` fails, try `py -3.13 -m venv .venv`.
 
 The browser app is the main interface and runs at **http://localhost:8501**.
 
-Easiest way: double-click `RUN_BROWSER.bat`. Or run manually:
+For the app experience, double-click `RUN_APP.bat` (see 2c). To start the
+server in a console window (useful for logs), double-click `RUN_BROWSER.bat` or
+run manually:
 
 ```powershell
 cd "C:\Users\USER\OneDrive\Documents\CLASSRFACE RECOproject"
@@ -155,7 +159,7 @@ database as the desktop version.
 
 ---
 
-## 2c. Double-click app (EXE launcher)
+## 2c. Double-click app (app window)
 
 For the easiest start, double-click:
 
@@ -163,18 +167,37 @@ For the easiest start, double-click:
 ClassroomAttendanceLauncher.exe
 ```
 
+or run `RUN_APP.bat` (no console window).
+
 It will:
 
 1. start the local server on `127.0.0.1:8501` if it is not already running,
-2. open `http://localhost:8501` in your default browser (so fingerprint login works),
-3. show a small window with **Open app again**, **Desktop shortcut** and **Stop & exit**.
+2. open `http://localhost:8501` in its **own borderless app window** using
+   Microsoft Edge or Google Chrome in `--app` mode (no tabs, no address bar),
+   falling back to your default browser if neither is installed,
+3. show a small control window with **Open app again**, **Desktop shortcut**
+   and **Stop & exit**.
 
 Click **Desktop shortcut** once to put a **Classroom Attendance** icon on your
-desktop. After that you can start the whole system from that icon.
+desktop. After that you can start the whole system from that icon. The window
+opens at `localhost` (not `127.0.0.1`) so fingerprint login keeps working, and
+it uses your normal browser profile, so a fingerprint enrolled once is available
+in the app window too.
 
-The EXE runs `pwa_app.py`, so the site is **installable as a PWA** (see 2d).
+The EXE runs `pwa_app.py`, so the site is also **installable as a PWA** (see 2d).
+The app icons use the same warm-gray `CF` mark as the website header; regenerate
+them after a design change with:
+
+```powershell
+.\.venv\Scripts\python.exe make_icons.py
+```
 
 If you change `launcher.py`, rebuild the EXE by double-clicking `BUILD_LAUNCHER.bat`.
+
+> If Windows Smart App Control / Application Control blocks the unsigned EXE
+> ("An Application Control policy has blocked this file"), start the app with
+> `RUN_APP.bat` instead. It runs the same `launcher.py` with the local Python
+> environment, so the app window and server behave identically.
 
 The EXE is ignored by Git because it is a build file. The source `launcher.py`
 is committed instead.
@@ -184,9 +207,12 @@ is committed instead.
 ## 2d. Install as an app (PWA)
 
 `pwa_app.py` adds a web-app manifest and service worker to the normal Streamlit
-server. That is what makes the browser show an **Install** option.
+server. That is what makes the browser show an **Install** option. The manifest
+uses the warm-gray theme (`#34322d` title bar, `#e8e5de` background) and adds
+**Start attendance** and **Teacher dashboard** shortcuts to the installed app.
 
-1. Start the app with `ClassroomAttendanceLauncher.exe`, `RUN_PWA.bat`, or:
+1. Start the app with `ClassroomAttendanceLauncher.exe`, `RUN_APP.bat`,
+   `RUN_PWA.bat`, or:
    ```powershell
    .\.venv\Scripts\python.exe pwa_app.py
    ```
@@ -803,6 +829,7 @@ see it.
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
 | Login says wrong username/password | Open `http://localhost:8501`, use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
 | Login page keeps coming back | You are probably on an old tab/server. Close the tab, stop extra Python windows, then run `RUN_BROWSER.bat` again. |
+| `ClassroomAttendanceLauncher.exe` is blocked | Windows Smart App Control / Application Control blocks unsigned EXEs. Double-click `RUN_APP.bat` instead, or allow the EXE in Windows Security. |
 | New design still not showing | Close the installed PWA window, open `http://localhost:8501` and press **Ctrl+F5**. The header pill should read **V1.0.0 · LOCAL-FIRST** and the footer should show `Build 1.0.0 · 2026-12-09`. If not, an old server is still on port 8501; stop it and restart. |
 
 ---
@@ -889,6 +916,7 @@ see it.
 | CO2 monitoring (IoT) | `pages/12_Classroom_Environment.py` + `co2_readings` |
 | Backup and recovery | `backup.py` |
 | Automated tests | `tests/` (`pytest`) |
+| App window / PWA install | `launcher.py` (Edge/Chrome `--app`) + `pwa_app.py` manifest |
 | Architecture diagrams | `docs/ARCHITECTURE.md` |
 | Evaluation guide | `docs/FINAL_EVALUATION.md` |
 

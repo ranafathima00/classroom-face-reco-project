@@ -31,15 +31,16 @@ ASSETS_DIR = BASE_DIR / "assets"
 
 APP_NAME = "Classroom Attendance"
 APP_SHORT_NAME = "Attendance"
-THEME_COLOR = "#2563eb"
-BACKGROUND_COLOR = "#ffffff"
+# Warm-gray palette shared with assets/theme.css.
+THEME_COLOR = "#34322d"
+BACKGROUND_COLOR = "#e8e5de"
 
 MANIFEST = {
     "name": APP_NAME,
     "short_name": APP_SHORT_NAME,
     "description": (
-        "Face-recognition classroom attendance with fingerprint, face and "
-        "password login for teachers and admins."
+        "Local-first face-recognition classroom attendance with automatic "
+        "sessions, fingerprint, face and password login, reports and alerts."
     ),
     "id": "/",
     "start_url": "/",
@@ -51,6 +52,34 @@ MANIFEST = {
     "theme_color": THEME_COLOR,
     "lang": "en",
     "categories": ["education", "productivity"],
+    "shortcuts": [
+        {
+            "name": "Start attendance",
+            "short_name": "Attendance",
+            "description": "Open the automatic attendance session page.",
+            "url": "/Phase4_Attendance",
+            "icons": [
+                {
+                    "src": "/icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png",
+                }
+            ],
+        },
+        {
+            "name": "Teacher dashboard",
+            "short_name": "Dashboard",
+            "description": "Open classroom occupancy, alerts and activity.",
+            "url": "/Teacher_Dashboard",
+            "icons": [
+                {
+                    "src": "/icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png",
+                }
+            ],
+        },
+    ],
     "icons": [
         {
             "src": "/icon-192.png",
@@ -79,7 +108,7 @@ SERVICE_WORKER = """\
  * server briefly restarts. Streamlit's own requests are network-first, so the
  * UI never shows stale data.
  */
-const CACHE_NAME = "classroom-attendance-shell-v2";
+const CACHE_NAME = "classroom-attendance-shell-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
