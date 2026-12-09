@@ -585,11 +585,17 @@ def test_front_page_theme_assets():
     assert "@media" in css
     assert "prefers-reduced-motion" in css
 
-    # The classroom illustration is local, so the hero works offline.
+    # The classroom assets are local, so the hero works offline.
     hero_image = css_path.parent / "classroom.svg"
     assert hero_image.exists(), "assets/classroom.svg backs the hero image"
     assert ui_theme.DEFAULT_HERO_IMAGE == hero_image
-    assert ui_theme.hero_image_path() == hero_image
+    picked = ui_theme.hero_image_path()
+    assert picked.exists()
+    assert picked.suffix.lower() in ui_theme._IMAGE_MIME
+    if (css_path.parent / "classroom.jpg").exists():
+        assert picked.name == "classroom.jpg"
+    else:
+        assert picked == hero_image
     assert ui_theme._image_data_uri(hero_image).startswith("data:image/svg+xml;base64,")
     assert ui_theme._image_data_uri(css_path.parent / "missing.png") == ""
 

@@ -97,7 +97,7 @@ h3 {
 }
 
 #MainMenu,
-footer,
+footer:not(.cf-site-foot),
 [data-testid="stToolbar"],
 [data-testid="stDecoration"],
 [data-testid="stAppDeployButton"],
@@ -333,6 +333,11 @@ footer,
     border: 1px solid rgba(255, 255, 255, 0.18);
     filter: grayscale(0.25) contrast(1.03) sepia(0.08);
     box-shadow: 0 34px 60px -30px rgba(12, 11, 9, 0.85);
+}
+
+/* A real classroom photo is landscape; keep its natural framing. */
+.cf-hero-media.photo img {
+    aspect-ratio: 4 / 3;
 }
 
 .cf-hero-media figcaption {
@@ -739,6 +744,17 @@ footer,
     border-radius: 14px;
     background: var(--cf-grad-soft);
     border: 1px solid rgba(52, 50, 45, 0.18);
+}
+
+.cf-card .ico svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--cf-ink);
 }
 
 .cf-card h3 {

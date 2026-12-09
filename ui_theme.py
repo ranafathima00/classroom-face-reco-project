@@ -100,6 +100,52 @@ def _image_data_uri(path: str | Path) -> str:
         return ""
 
 
+# Hand-drawn line icons keep the platform cards consistent without loading an
+# icon font or external image. Each value is the inner markup of a 24x24 SVG.
+_ICONS = {
+    "camera": (
+        '<path d="M23 7l-7 5 7 5V7z"/>'
+        '<rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>'
+    ),
+    "clipboard": (
+        '<path d="M9 2h6a1 1 0 0 1 1 1v2H8V3a1 1 0 0 1 1-1z"/>'
+        '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'
+        '<path d="M9 14l2 2 4-4"/>'
+    ),
+    "bell": (
+        '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>'
+        '<path d="M13.7 21a2 2 0 0 1-3.4 0"/>'
+    ),
+    "document": (
+        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>'
+        '<path d="M14 2v6h6"/>'
+        '<path d="M16 13H8"/>'
+        '<path d="M16 17H8"/>'
+        '<path d="M10 9H8"/>'
+    ),
+    "wind": (
+        '<path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>'
+        '<path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>'
+        '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>'
+    ),
+    "shield": (
+        '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
+        '<path d="M9 12l2 2 4-4"/>'
+    ),
+}
+
+
+def _icon_svg(name: str) -> str:
+    """Return inline SVG for a known icon key, or an empty string."""
+    body = _ICONS.get(name)
+    if not body:
+        return ""
+    return (
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        f"{body}</svg>"
+    )
+
+
 def _action_links(actions: Sequence[tuple[str, str]], extra_class: str = "") -> str:
     """Render ``(label, href)`` pairs as pill links."""
     if not actions:
@@ -120,7 +166,7 @@ def hero(
     eyebrow: str = "",
     chips: Iterable[str] = (),
     image: str | Path | None | object = _AUTO_IMAGE,
-    image_alt: str = "A quiet classroom with rows of desks and a tall window",
+    image_alt: str = "An empty classroom with rows of desks and a blackboard",
     image_caption: str = "Live classroom",
     actions: Sequence[tuple[str, str]] = (),
 ) -> None:
@@ -150,8 +196,12 @@ def hero(
             if image_caption
             else ""
         )
+        # A supplied photo is landscape, while the bundled illustration is a
+        # portrait drawing. The extra class lets CSS use a natural aspect ratio.
+        suffix = Path(image).suffix.lower() if image else ""
+        media_class = "cf-hero-media" if suffix == ".svg" else "cf-hero-media photo"
         media_html = (
-            '<figure class="cf-hero-media">'
+            f'<figure class="{media_class}">'
             f'<img src="{escape(image_uri, quote=True)}" '
             f'alt="{escape(image_alt, quote=True)}" loading="lazy">'
             f"{caption_html}"
@@ -378,20 +428,27 @@ def feature_cards(
 ) -> None:
     """Render a responsive grid of feature cards.
 
-    Each item supports ``icon`` (emoji or short text), ``title`` and ``text``.
+    Each item supports ``icon`` (a key from :data:`_ICONS`, or short text),
+    ``title`` and ``text``.
     """
     cards = []
     for item in items:
+        raw_icon = str(item.get("icon", ""))
+        svg = _icon_svg(raw_icon)
+        icon_html = svg if svg else escape(raw_icon or "•")
         cards.append(
             '<article class="cf-card">'
-            f'<div class="ico">{escape(str(item.get("icon", "•")))}</div>'
+            f'<div class="ico">{icon_html}</div>'
             f'<h3>{escape(str(item.get("title", "")))}</h3>'
             f'<p>{escape(str(item.get("text", "")))}</p>'
             "</article>"
         )
-    st.html(
+    # ``st.markdown(..., unsafe_allow_html=True)`` keeps the inline SVG icons;
+    # ``st.html`` sanitises SVG elements out of the payload.
+    st.markdown(
         _section_header(title, subtitle, eyebrow, center, anchor)
-        + f'<div class="cf-grid">{"".join(cards)}</div>'
+        + f'<div class="cf-grid">{"".join(cards)}</div>',
+        unsafe_allow_html=True,
     )
 
 

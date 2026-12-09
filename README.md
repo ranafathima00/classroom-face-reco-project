@@ -1,10 +1,38 @@
 # Classroom Student Face Recognition Attendance System with Exit Alerts
 
-**Current stage: Phase 1 - Setup + Student Registration.**
+A complete, local-first attendance platform for a classroom laptop. It
+registers students with webcam face photos, recognises several faces at once,
+applies Present/Late/Absent/Left Early rules, sends guardian alerts, monitors
+classroom CO₂ and exports PDF/Excel reports. Recognition, storage and reports
+all run on this machine: no cloud calls, no GPU and no biometric upload.
 
-This phase creates the project, database and a beginner-friendly Tkinter window
-to register students with 5-10 webcam face photos. Recognition, attendance,
-exit alerts and reports come in later phases.
+**Status:** all planned phases are implemented and tested on the SQLite
+backend. The Streamlit browser app is the primary interface; the Tkinter
+registration window remains as a desktop fallback.
+
+What the system does end to end:
+
+- **Registration** - name, roll number, student ID, class, guardian contact and
+  recorded consent, with 5-10 encrypted face photos per student.
+- **Fully automatic attendance** - one click starts a timed session; the page
+  scans one frame every two seconds, marks Present or Late on first sight and
+  ends the session by itself at the end time.
+- **Live recognition and exit tracking** - multi-face recognition, unknown-face
+  alerts, exit/return detection and automatic Left Early marking.
+- **Reporting** - teacher dashboard, analytics, lecture summaries and CSV,
+  Excel and PDF exports.
+- **Trust features** - password, fingerprint and staff-face login, optional
+  TOTP 2FA, RBAC, a SHA-256 attendance ledger and consent-aware retention.
+
+The interface is a custom warm-gray design served by Streamlit. The front page
+is a website-style landing page with a real classroom photo, a four-step
+workflow, platform cards, a privacy band and a multi-column footer. The same
+theme is injected into every page.
+
+> Demo login: `admin` / `admin123`. Change it before sharing the laptop.
+>
+> Default data store: SQLite at `data/attendance.db`. MySQL support is prepared
+> but not required for the demo.
 
 ---
 
@@ -12,111 +40,118 @@ exit alerts and reports come in later phases.
 
 ```text
 CLASSRFACE RECOproject/
-├─ .git/                       # existing GitHub repository connection
-├─ .gitignore                  # keeps database/face photos out of Git
-├─ main.py                     # desktop entry point (Tkinter)
-├─ app_streamlit.py            # browser localhost version
+├─ app_streamlit.py            # landing page + student registration
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
-├─ ui_theme.py                 # HTML/CSS components (site header, hero, workflow, cards, footer)
-├─ ui_student_details.py       # warm-gray "Student Details" profile card
-├─ assets/                     # app icons, PWA icons and stylesheets
-├─ assets/theme.css            # app-wide stylesheet (warm gray, safe to edit)
-├─ assets/classroom.svg        # warm monochrome classroom illustration for the hero
-├─ assets/student_details.css  # page-scoped monochrome profile stylesheet
-├─ RUN_BROWSER.bat             # batch browser launcher
-├─ RUN_PWA.bat                 # batch installable-app launcher
-├─ RUN_DESKTOP.bat             # batch desktop launcher
+├─ main.py                     # desktop entry point (Tkinter)
 ├─ launcher.py                 # Python source for the EXE launcher
-├─ BUILD_LAUNCHER.bat          # rebuilds the EXE
-├─ ClassroomAttendanceLauncher.exe  # double-click app / PWA launcher
-├─ config.py                   # all settings in one place
-├─ database.py                 # SQLite setup + helper functions
-├─ face_capture.py             # webcam + face detection + crop saving
-├─ recognition.py              # Phase 2 LBPH engine
-├─ pages/
-│  └─ 1_Phase2_Recognition.py  # Streamlit Phase 2 test page
-├─ register_student.py         # Tkinter registration GUI
-├─ requirements.txt            # Python packages
-├─ README.md                   # this guide
+├─ auto_attendance.py          # timed automatic attendance helpers
+├─ ui_theme.py                 # HTML/CSS components and inline SVG icon set
+├─ ui_student_details.py       # warm-gray Student Details profile card
+├─ assets/
+│  ├─ theme.css                # app-wide warm-gray stylesheet
+│  ├─ classroom.jpg            # real classroom photo used by the hero
+│  ├─ classroom.svg            # bundled fallback illustration
+│  ├─ student_details.css      # page-scoped monochrome profile styles
+│  └─ app.ico / app.png / icon-*.png
+├─ pages/                      # all Streamlit feature pages
+│  ├─ 0_Manage_Students.py     # admin edits, deletions and login accounts
+│  ├─ 1_Phase2_Recognition.py  # build and test the LBPH model
+│  ├─ 2_Phase3_Live_Recognition.py
+│  ├─ 3_Phase4_Attendance.py   # automatic + manual attendance
+│  ├─ 4_Phase6_ExitAlerts.py
+│  ├─ 5_Phase7_Report.py
+│  ├─ 6_Teacher_Dashboard.py
+│  ├─ 7_Analytics.py
+│  ├─ 8_Security.py
+│  ├─ 9_Privacy.py
+│  ├─ 10_Notifications.py
+│  ├─ 11_Student_Dashboard.py
+│  ├─ 12_Classroom_Environment.py
+│  └─ 13_Student_Details.py
+├─ config.py                   # all settings and the visible build version
+├─ database.py                 # SQLite schema, helpers and hash-chain ledger
+├─ face_capture.py             # webcam access, face detection and crop saving
+├─ recognition.py              # OpenCV LBPH engine and explanations
+├─ auth.py / staff_auth.py     # password, face, fingerprint and 2FA login
+├─ biometrics.py               # Fernet encryption for face photos
+├─ permissions.py              # role/permission matrix
+├─ lecture_summary.py          # local lecture report generator
+├─ reports_pdf.py / reports_excel.py
+├─ backup.py                   # database + faces + model + key backups
+├─ requirements.txt
+├─ README.md
+├─ docs/
+│  ├─ ARCHITECTURE.md          # system, ER and flow diagrams
+│  └─ FINAL_EVALUATION.md      # demo script and viva checklist
+├─ tests/                      # pytest suite and Streamlit AppTest smoke tests
 └─ data/
    ├─ attendance.db            # created automatically on first run
-   └─ faces/
-      └─ .gitkeep              # keeps this folder in Git
-         <roll_number>/*.jpg   # created when you register a student
+   ├─ lbph_model.yml           # generated by Phase 2
+   ├─ lbph_labels.json
+   └─ faces/<roll_number>/*.jpg
 ```
+
+`data/` face photos, models, encryption keys and backups are ignored by Git.
+`assets/classroom.jpg` is committed so the landing page works on a fresh clone.
+
+### Hero photo credit
+
+`assets/classroom.jpg` is the Wikimedia Commons image **"Empty class room.jpg"**
+by **Saral Shots**, released under **CC0 1.0** (public domain dedication):
+<https://commons.wikimedia.org/wiki/File:Empty_class_room.jpg>
+
+The image is resized and used only as the landing-page hero. Replace it with any
+landscape photo named `assets/classroom.jpg` (or `.jpeg`, `.png`, `.webp`) and
+restart; `ui_theme.hero()` picks it up automatically. Delete the photo to fall
+back to the bundled `assets/classroom.svg` illustration.
 
 ---
 
 ## 2. Installation (Windows, no GPU needed)
 
-You already have Python 3.13 installed.
-
-Open PowerShell in this folder:
+A virtual environment is already included in this checkout as `.venv`. To build
+one from scratch:
 
 ```powershell
-cd "C:\Users\USER\Documents\CLASSRFACE RECOproject"
-
-# Create an isolated virtual environment
+cd "C:\Users\USER\OneDrive\Documents\CLASSRFACE RECOproject"
 python -m venv .venv
-
-# Activate it
-.venv\Scripts\activate
-
-# Upgrade pip and install packages
+.\.venv\Scripts\activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-
-# Run Phase 1
-python main.py
 ```
 
-If `python -m venv .venv` fails, try:
-
-```powershell
-py -3.13 -m venv .venv
-```
-
-If `python main.py` says the command is not found, activate the venv again or
-use `.\.venv\Scripts\python.exe main.py`.
-
-To leave the virtual environment later, type `deactivate`.
+If `python -m venv .venv` fails, try `py -3.13 -m venv .venv`.
 
 ---
 
 ## 2b. Browser localhost version (Streamlit)
 
-The same registration can be done in a browser at **http://localhost:8501**.
+The browser app is the main interface and runs at **http://localhost:8501**.
 
-Easiest way: double-click `RUN_BROWSER.bat`.
-
-Or run manually:
+Easiest way: double-click `RUN_BROWSER.bat`. Or run manually:
 
 ```powershell
-cd "C:\Users\USER\Documents\CLASSRFACE RECOproject"
-.venv\Scripts\activate
-streamlit run app_streamlit.py --server.address 127.0.0.1 --server.port 8501
+cd "C:\Users\USER\OneDrive\Documents\CLASSRFACE RECOproject"
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe pwa_app.py
 ```
 
-Streamlit opens the browser automatically. If not, open:
+Open `http://localhost:8501` and sign in with `admin` / `admin123`.
 
-```text
-http://localhost:8501
-```
+Use `localhost` (not `127.0.0.1`) if you want **fingerprint (Windows Hello)**
+login, because browsers only allow WebAuthn on localhost. Password and face
+login work on both. The server binds to this laptop only; it is not public
+hosting.
 
-Use `localhost` if you want to sign in with a **fingerprint** (Windows Hello),
-because browsers only allow WebAuthn fingerprint login on `localhost`.
-Password and face login work on both `localhost` and `127.0.0.1`.
+Two camera sources are available on the registration and recognition pages:
 
-Two camera sources are available in the page:
-
-| Mode |How it works|
+| Mode | How it works |
 |---|---|
 | **Browser camera (recommended)** | `st.camera_input` asks browser permission and sends each photo to Python. Click **Retake** for the next pose. |
-| **OpenCV laptop camera** | Python grabs a frame directly from the local webcam. Works only because Streamlit runs on this laptop, not on a remote server. |
+| **OpenCV laptop camera** | Python grabs frames directly from the local webcam. Works only because Streamlit runs on this laptop, not on a remote server. |
 
-Both modes save into the **same** `data/faces/` folder and the **same** SQLite database as the Tkinter version.
-
-> `localhost` means only this laptop can open it. It is not public hosting.
+Both modes save into the same `data/faces/` folder and the same SQLite
+database as the desktop version.
 
 ---
 
@@ -201,15 +236,19 @@ Python logic:
   rules. Edit this file to restyle the app; no Python changes needed.
 - `.streamlit/config.toml` - the app-wide palette (warm-gray primary, paper
   canvas, dark ink) so every page matches the front page.
-- `assets/classroom.svg` - the warm monochrome classroom illustration used in
-  the split hero. It ships with the project, so the hero works offline. To use
-  a real photo instead, save it as `assets/classroom.jpg` (or `.jpeg`, `.png`,
-  `.webp`) and restart the app; the hero picks it up automatically.
+- `assets/classroom.jpg` - the real classroom photo used by the hero, with
+  `assets/classroom.svg` as the offline fallback. Replace the JPEG (or use
+  `.jpeg/.png/.webp`) and restart; no code change is needed.
 - `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
   `site_header()`, `workflow()`, `section()`, `stat_cards()`, `feature_cards()`,
   `callout()`, `site_footer()` and `footer()`. `hero()` takes an optional local
-  image and embeds it as a base64 data URI. Every value is HTML-escaped before
+  image and embeds it as a base64 data URI. Platform cards use an inline SVG
+  icon set (`camera`, `clipboard`, `bell`, `document`, `wind`, `shield`), so no
+  icon font or remote asset is loaded. Every value is HTML-escaped before
   rendering.
+- `config.py` - `APP_VERSION` and `APP_BUILD` drive the visible version pill in
+  the header and the build line in the footer, which makes it easy to confirm
+  that a hard refresh is showing the current interface.
 - `app_streamlit.py` and `auth.py` only call those helpers, so registration,
   login and every other feature behaves exactly as before.
 
@@ -217,11 +256,13 @@ The theme is additive: it polishes buttons, tabs, inputs and progress bars and
 turns the front page into a website-style landing page. That includes:
 
 - a brand bar with in-page anchor links (`#workflow`, `#platform`,
-  `#registration`) and a "Local-first" status pill;
-- a split hero with two calls to action, a KPI band and a numbered four-step
-  workflow;
-- a six-card platform grid, the registration form, and a dark privacy callout;
-- a multi-column footer linking the main pages and the security/privacy views.
+  `#registration`) and a versioned "Local-first" status pill;
+- a split hero with a real classroom photo, two calls to action, a KPI band and
+  a numbered four-step workflow;
+- a six-card platform grid with original line icons, the registration form, and
+  a dark privacy callout;
+- a multi-column footer with a build marker and links to the main pages and the
+  security/privacy views.
 
 It also styles the sidebar (logo, pill navigation with an active accent, profile
 chips and a full-width log out button) and is injected by `require_login()`, so
@@ -282,25 +323,27 @@ Important design choices:
 
 ## 4. How registration works
 
-1. Type **Name**, **Roll number**, optional **Student ID**, and **Class**.
-   The student ID (for example `4PA24IC045`) must be unique and can be edited
-   later from **Manage Students**.
-2. Choose how many photos (5-10, default 10).
-3. Click **Start camera**.
-4. Keep exactly one face in front of the camera.
-5. Either:
-   - click **Capture photo** / press **Space** for each photo, or
-   - click **Auto capture: OFF** to turn it ON (one photo every 0.8 seconds).
+1. Sign in and scroll to **Student registration** on the front page (or open
+   `#registration`).
+2. Type **Name**, **Roll number**, optional **Student ID**, **Class**, guardian
+   contact and tick the consent box. The student ID (for example
+   `4PA24IC045`) must be unique and can be edited later in **Manage Students**.
+3. Choose how many photos (5-10, default 10).
+4. Choose **Browser camera (recommended)** or **OpenCV laptop camera**.
+5. Keep exactly one face in frame. With auto-capture on, each new valid pose is
+   saved automatically; use **Retake** for the next pose. If two faces are
+   visible the app refuses the photo and explains why.
 6. Click **Save student** once at least 5 photos are captured.
 
-The app draws a green box when exactly one face is found. If no face or several
-faces are found, it tells you instead of saving a bad photo.
+The same gallery powers both modes. Photos are stored as small 200x200 crops
+and encrypted at rest before they are linked to the student row. The desktop
+`main.py` window remains available if the browser camera permission is blocked.
 
 ---
 
-## 5. Testing Phase 1
+## 5. Testing registration
 
-Do this after running `python main.py`:
+Do this after starting the app:
 
 1. Register `Test Student`, roll `TEST001`, class `CSE-A`, with 5 photos.
 2. Confirm the green message says the student was saved.
@@ -382,7 +425,41 @@ confidence `43.2`.
 
 ---
 
-## 5c. Left Early detection
+## 5c. Fully automatic attendance
+
+Phase 4 has two ways to mark a class. The quick path needs one click after the
+defaults are confirmed; the manual scan and offline queue remain for camera
+trouble.
+
+**One-click automatic session**
+
+1. Open **Phase4 Attendance**. The quick-start block is filled in with the
+   subject `Lecture`, the first registered class, a 60-minute duration and a
+   10-minute late limit.
+2. Click **Start automatic attendance**. The session is created immediately and
+   automatic scanning switches on.
+3. The page renders a fragment that wakes up every 2 seconds, opens the chosen
+   camera for one frame, recognises every face, marks Present/Late on first
+   sight, logs unknown faces and shows the annotated frame with live counts.
+4. When the session's `end_time` passes, the page ends the session itself and
+   marks anyone with an open exit alert as **Left Early**. The end is also
+   written to notifications and the audit ledger.
+5. Keep the tab open for the automatic end. **Stop automatic scanning** pauses
+   marking without ending the session; **End session now** closes it manually.
+
+The timing logic lives in `auto_attendance.py` (`default_session`,
+`auto_end_due`, `apply_results`) so it can be tested without a camera. The
+camera is opened and closed for each frame, which keeps the device free for
+the manual pages. If the camera fails, scanning stops and a camera-error
+notification is raised instead of retrying every two seconds.
+
+Automatic scanning runs only while the attendance tab is open. The browser
+version has no background service, so closing the tab stops new scans; the
+session can then be ended from the page when it is opened again.
+
+---
+
+## 5d. Left Early detection
 
 A student who was present, left the room, and did not come back is marked
 **Left Early** so the report does not count them as a full attendance.
@@ -407,7 +484,7 @@ How it works:
 
 ---
 
-## 5d. Dashboard, analytics, login and PDF
+## 5e. Dashboard, analytics, login and PDF
 
 New pages in the sidebar:
 
@@ -442,7 +519,7 @@ error. Open the Teacher Dashboard to read and clear them.
 
 ---
 
-## 5e. Phases 7-12: security, privacy, notifications and final preparation
+## 5f. Phases 7-12: security, privacy, notifications and final preparation
 
 These phases are implemented and tested on the SQLite backend.
 
@@ -509,7 +586,8 @@ These phases are implemented and tested on the SQLite backend.
 
 The tests use a temporary database and cover lockout, 2FA, audit logging,
 consent/withdrawal, parent notifications (late, absent, left early), daily
-summary counts and occupancy. Streamlit `AppTest` smoke-tests all 14 pages.
+summary counts, automatic-attendance timing and occupancy. Streamlit `AppTest`
+smoke-tests all 15 pages.
 
 ### Phase 12 - Documentation and evaluation
 
@@ -535,7 +613,7 @@ summary counts and occupancy. Streamlit `AppTest` smoke-tests all 14 pages.
 
 ---
 
-## 5f. Student dashboard and face login
+## 5g. Student dashboard and face login
 
 ### Student dashboard (`pages/11_Student_Dashboard.py`)
 
@@ -578,7 +656,7 @@ optional; password login always works as a fallback.
 
 ---
 
-## 5g. Advanced security, privacy and AI features
+## 5h. Advanced security, privacy and AI features
 
 Most of these features are built on top of the existing pages so the demo flow
 stays the same. CO2 monitoring adds one new page. Each row below says where to
@@ -741,8 +819,9 @@ see it.
   without a GPU.
 - Face images are personal data. They are encrypted at rest, ignored by Git, and
   deleted when consent is withdrawn.
-- Exit alerts and Left Early detection only run while a monitored scan is
-  active; there is no background service in the browser version.
+- Exit alerts, Left Early detection and automatic self-end only run while a
+  monitored attendance tab is open; there is no background service in the
+  browser version.
 - The Fernet key is stored on the same laptop. It protects copied photo files,
   not a fully compromised Windows account; use disk encryption and protect
   backups.
@@ -759,6 +838,7 @@ see it.
 |---|---|
 | Student ID and roll management | Registration + Manage Students |
 | Multi-face recognition | Phase 3 / Phase 4 |
+| Fully automatic timed attendance | Phase 4 + `auto_attendance.py` (one-click start, 2-second scan, self-end) |
 | Entry and exit tracking | Phase 6 + Phase 7 (recorded `exit_time`) |
 | Present and absent lists | Phase 7 report tabs |
 | Attendance history | Phase 7 + Analytics |
@@ -818,6 +898,9 @@ see it.
 - Build model in Phase 2.
 - Test recognition (known + unknown face).
 - Start class session in Phase 4 (correct class name).
+- Click **Start automatic attendance** and confirm the page marks a known
+  student within a couple of seconds, then ends itself after a short test
+  duration.
 - Confirm Present/Late/Absent marking.
 - In Phase 6, test missing alert, return, permitted exit, break pause, and class end.
 - Leave a present student out of frame until they are marked **Left Early**; then confirm the report shows Left Early.
@@ -852,4 +935,4 @@ see it.
 - On Phase 7: add teacher notes and download the automatic lecture summary.
 - On Classroom Environment (CO2): add a reading (or simulate), check the status
   colour and chart, and confirm a high reading raises a `CO2_ALERT`.
-- Create a backup, then run `pytest -q` and confirm all 24 tests pass.
+- Create a backup, then run `pytest -q` and confirm all 37 tests pass.

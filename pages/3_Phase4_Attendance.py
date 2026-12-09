@@ -1,8 +1,9 @@
 """Phase 4/5: class session setup + Present/Late/Absent marking.
 
-Teacher starts a class session, runs recognition, and the system marks each
-student Present or Late on first sight. Students not seen remain Absent.
-Exit/return alerts come in Phase 6.
+A teacher can start a session in one click, leave the page open and let the
+automatic scanner recognise faces every two seconds until the end time, when
+the session closes itself. A manual scan, per-camera sweep and offline queue
+stay available as fallbacks. Exit/return alerts come in Phase 6.
 """
 
 from datetime import datetime, timedelta
@@ -14,6 +15,7 @@ import streamlit as st
 from PIL import Image
 
 from auth import require_login
+from auto_attendance import apply_results, auto_end_due, default_session
 from database import (
     apply_manual_correction,
     clear_offline_queue,
@@ -23,6 +25,7 @@ from database import (
     get_active_session,
     list_offline_queue,
     list_session_attendance,
+    list_students,
     log_recognition_results,
     log_unknown_face,
     mark_seen,
@@ -42,7 +45,80 @@ def pil_to_bgr(uploaded_file):
 user = require_login(roles=["admin", "teacher"])
 
 st.title("Phase 4 - Class Attendance")
-st.caption("Set class timing, recognize students, and mark Present/Late/Absent.")
+st.caption(
+    "Start a session in one click, then let automatic scanning mark students. "
+    "Manual scan, per-camera sweep and offline marks are still available."
+)
+
+flash = st.session_state.pop("attendance_flash", "")
+if flash:
+    st.success(flash)
+flash_error = st.session_state.pop("attendance_error", "")
+if flash_error:
+    st.error(flash_error)
+
+
+@st.fragment(run_every=2)
+def automatic_scan(cam_index: int) -> None:
+    """Grab one frame every two seconds and mark every recognised student."""
+    if not st.session_state.get("auto_attendance"):
+        return
+
+    live = get_active_session()
+    live = dict(live) if live else None
+    if not live:
+        st.session_state.auto_attendance = False
+        st.session_state.attendance_flash = "The session is no longer active."
+        st.rerun(scope="app")
+        return
+
+    if auto_end_due(live):
+        flagged = end_session(live["id"])
+        st.session_state.auto_attendance = False
+        message = "Class time is over. The session was ended automatically."
+        if flagged:
+            names = ", ".join(f"{f['name']} ({f['roll_number']})" for f in flagged)
+            message += f" {len(flagged)} student(s) marked Left Early: {names}."
+        st.session_state.attendance_flash = message
+        st.rerun(scope="app")
+        return
+
+    camera = FaceCapture(cam_index)
+    try:
+        camera.start()
+        frame = camera.read_frame()
+        results = recognize_frame(frame)
+    except Exception as exc:
+        push_notification(
+            live["id"], "CAMERA_ERROR", f"Automatic attendance error: {exc}"
+        )
+        st.session_state.auto_attendance = False
+        st.session_state.attendance_error = f"Automatic scan stopped: {exc}"
+        st.rerun(scope="app")
+        return
+    finally:
+        camera.stop()
+
+    summary = apply_results(live, results, username=user["username"])
+    stamp = datetime.now().strftime("%H:%M:%S")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Faces", summary["total"])
+    m2.metric("Recognised", summary["known"])
+    m3.metric("Unknown", summary["unknown"])
+    m4.metric("New marks", len(summary["new"]))
+    st.image(
+        draw_results(frame, results),
+        channels="BGR",
+        caption=f"Automatic scan at {stamp}",
+    )
+    if summary["new"]:
+        st.success("Marked: " + " | ".join(summary["new"]))
+    elif summary["known"]:
+        st.caption("Recognised students were already marked in this session.")
+    else:
+        st.caption("No face detected in this frame.")
+    if summary["unknown"]:
+        st.warning(f"{summary['unknown']} unknown face(s) logged for review.")
 
 ready, status = model_status()
 if ready:
@@ -60,35 +136,135 @@ if active:
         f"({active['start_time']} to {active['end_time']}, late limit {active['late_limit_minutes']} min)"
     )
     if st.button("End class session"):
+        st.session_state.auto_attendance = False
         flagged = end_session(active["id"])
         message = "Session ended. Alerts/marking should stop for ended sessions."
         if flagged:
             names = ", ".join(f"{f['name']} ({f['roll_number']})" for f in flagged)
             message += f" {len(flagged)} student(s) marked Left Early: {names}."
-        st.success(message)
+        st.session_state.attendance_flash = message
         st.rerun()
 else:
-    with st.form("session_form"):
-        subject = st.text_input("Subject", value="DBMS")
-        class_name = st.text_input("Class name (must match registered students)", value="CSE-A")
-        now = datetime.now().replace(second=0, microsecond=0)
-        start_dt = st.text_input("Start time (YYYY-MM-DD HH:MM:SS)", value=now.strftime("%Y-%m-%d %H:%M:%S"))
-        end_dt = st.text_input("End time (YYYY-MM-DD HH:MM:SS)", value=(now + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))
-        late_limit = st.number_input("Late limit (minutes)", min_value=0, max_value=120, value=10, step=1)
-        missing_alert = st.number_input("Missing alert minutes (used in Phase 6)", min_value=1, max_value=60, value=3, step=1)
-        submitted = st.form_submit_button("Start class session")
-        if submitted:
-            try:
-                # Validate format.
-                datetime.strptime(start_dt, "%Y-%m-%d %H:%M:%S")
-                datetime.strptime(end_dt, "%Y-%m-%d %H:%M:%S")
-                session_id = create_session(subject, class_name, start_dt, end_dt, int(late_limit), int(missing_alert))
-                st.success(f"Session #{session_id} started for {class_name}.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Could not start session: {exc}")
+    classes = sorted(
+        {str(row["class_name"]) for row in list_students() if row["class_name"]}
+    )
+    st.markdown("**One-click automatic attendance**")
+    st.caption(
+        "Starts now, scans every two seconds and ends itself when the duration "
+        "is over. Pick a registered class so students match."
+    )
+    q1, q2, q3, q4 = st.columns(4)
+    quick_subject = q1.text_input("Subject", value="Lecture", key="auto_quick_subject")
+    quick_class = q2.selectbox(
+        "Class", classes or ["CSE-A"], key="auto_quick_class"
+    )
+    quick_duration = q3.number_input(
+        "Duration (minutes)",
+        min_value=15,
+        max_value=240,
+        value=60,
+        step=15,
+        key="auto_quick_duration",
+    )
+    quick_late = q4.number_input(
+        "Late limit (minutes)",
+        min_value=0,
+        max_value=60,
+        value=10,
+        step=1,
+        key="auto_quick_late",
+    )
+    if st.button(
+        "Start automatic attendance",
+        type="primary",
+        key="auto_quick_start",
+    ):
+        settings = default_session(
+            subject=quick_subject,
+            class_name=quick_class,
+            duration_minutes=int(quick_duration),
+            late_limit_minutes=int(quick_late),
+        )
+        try:
+            session_id = create_session(**settings)
+        except Exception as exc:
+            st.error(f"Could not start session: {exc}")
+        else:
+            st.session_state.auto_attendance = True
+            st.session_state.attendance_flash = (
+                f"Session #{session_id} started for {settings['class_name']}. "
+                "Automatic scanning is on."
+            )
+            st.rerun()
 
-st.subheader("2. Recognize and mark attendance")
+    with st.expander("Or configure the session manually"):
+        with st.form("session_form"):
+            subject = st.text_input("Subject", value="DBMS")
+            class_name = st.text_input("Class name (must match registered students)", value="CSE-A")
+            now = datetime.now().replace(second=0, microsecond=0)
+            start_dt = st.text_input("Start time (YYYY-MM-DD HH:MM:SS)", value=now.strftime("%Y-%m-%d %H:%M:%S"))
+            end_dt = st.text_input("End time (YYYY-MM-DD HH:MM:SS)", value=(now + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))
+            late_limit = st.number_input("Late limit (minutes)", min_value=0, max_value=120, value=10, step=1)
+            missing_alert = st.number_input("Missing alert minutes (used in Phase 6)", min_value=1, max_value=60, value=3, step=1)
+            submitted = st.form_submit_button("Start class session")
+            if submitted:
+                try:
+                    # Validate format.
+                    datetime.strptime(start_dt, "%Y-%m-%d %H:%M:%S")
+                    datetime.strptime(end_dt, "%Y-%m-%d %H:%M:%S")
+                    session_id = create_session(subject, class_name, start_dt, end_dt, int(late_limit), int(missing_alert))
+                    st.session_state.auto_attendance = False
+                    st.session_state.attendance_flash = (
+                        f"Session #{session_id} started for {class_name}."
+                    )
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not start session: {exc}")
+
+st.subheader("2. Automatic attendance")
+if not active:
+    st.info("Start a session above to enable the every-two-second scanner.")
+else:
+    auto_labels = {
+        f"Camera {index}": index for index in configured_camera_indices()
+    }
+    a1, a2, a3 = st.columns([1.2, 1, 1])
+    auto_choice = a1.selectbox(
+        "Automatic scan camera", list(auto_labels), key="auto_camera_choice"
+    )
+    if st.session_state.get("auto_attendance"):
+        if a2.button("Stop automatic scanning", key="auto_stop"):
+            st.session_state.auto_attendance = False
+            st.rerun()
+        if a3.button("End session now", key="auto_end"):
+            st.session_state.auto_attendance = False
+            flagged = end_session(active["id"])
+            message = "Session ended."
+            if flagged:
+                names = ", ".join(
+                    f"{f['name']} ({f['roll_number']})" for f in flagged
+                )
+                message += f" {len(flagged)} student(s) marked Left Early: {names}."
+            st.session_state.attendance_flash = message
+            st.rerun()
+        st.info(
+            f"Scanning every 2 seconds. This session ends itself at "
+            f"{active['end_time']} while this tab stays open."
+        )
+        automatic_scan(auto_labels[auto_choice])
+    else:
+        if a2.button(
+            "Start automatic scanning", type="primary", key="auto_start"
+        ):
+            st.session_state.auto_attendance = True
+            st.rerun()
+        a3.caption("One frame every 2 seconds")
+        st.caption(
+            "Automatic scanning keeps running while this page stays open. "
+            "Use the manual scan below if the camera is not available."
+        )
+
+st.subheader("3. Recognize and mark attendance")
 if not active:
     st.warning("Start a class session first.")
     st.stop()
@@ -249,7 +425,7 @@ else:
         finally:
             camera.stop()
 
-st.subheader("3. Manual mark (if face recognition is not possible)")
+st.subheader("4. Manual mark (if face recognition is not possible)")
 rows = [dict(r) for r in list_session_attendance(active["id"])]
 if rows:
     rolls = [r["roll_number"] for r in rows]
@@ -268,7 +444,7 @@ if rows:
         except Exception as exc:
             st.error(str(exc))
 
-st.subheader("4. Attendance table")
+st.subheader("5. Attendance table")
 if rows:
     st.dataframe(rows, hide_index=True, width="stretch")
     present = sum(1 for r in rows if r["status"] == "Present")
@@ -290,7 +466,7 @@ else:
 # Offline attendance mode
 # ---------------------------------------------------------------------------
 st.divider()
-st.subheader("5. Offline attendance mode")
+st.subheader("6. Offline attendance mode")
 st.caption(
     "If the connection or camera server drops, save attendance marks locally "
     "here. When the connection is back, press **Sync now** to apply them with "

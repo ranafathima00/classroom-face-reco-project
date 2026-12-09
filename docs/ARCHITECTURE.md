@@ -38,14 +38,15 @@ flowchart LR
 | `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
 | `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
 | `lecture_summary.py` | Offline, deterministic lecture summary from attendance, movement, CO2 and teacher notes. |
-| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (brand bar, split hero with CTA links, KPI band, numbered workflow, feature grid, dark callout, multi-column footer) and the warm-gray stylesheet they use. |
-| `assets/classroom.svg` | Offline warm monochrome classroom illustration embedded as the hero image. A supplied `assets/classroom.jpg` / `.png` / `.webp` takes priority automatically. |
+| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (brand bar, split hero with CTA links, KPI band, numbered workflow, feature grid with inline SVG icons, dark callout, multi-column footer with build marker) and the warm-gray stylesheet they use. |
+| `assets/classroom.jpg` | Real classroom photo (CC0, Wikimedia Commons) embedded as the hero image; `assets/classroom.svg` is the automatic fallback. |
 | `ui_student_details.py` + `assets/student_details.css` | Page-scoped Student Details profile layout (serif name, grayscale portrait, Update/Log actions). |
+| `auto_attendance.py` | Pure timing/marking helpers for fully automatic attendance: quick session defaults, self-end check and per-frame marking. |
 | `auth.py` | Streamlit login gate: password, lockout message, TOTP second step, role checks, device/IP capture, emergency sidebar banner, daily retention check. |
 | `biometrics.py` | Fernet encryption at rest, decrypt-aware image loading, migration of old photos. |
 | `recognition.py` | Train LBPH model, per-student models, margin check, multi-face recognition. |
 | `face_capture.py` | Webcam handling, Haar detection, encrypted crop saving. |
-| `app_streamlit.py` | Browser registration with consent + guardian fields. |
+| `app_streamlit.py` | Website-style landing page plus browser registration with consent and guardian fields. |
 | `register_student.py` | Desktop registration with consent + guardian fields. |
 | `pages/` | Attendance, exit alerts, reports, dashboard, analytics, security, privacy, notifications. |
 | `reports_pdf.py` | PDF tables for reports. |
@@ -277,6 +278,37 @@ flowchart TD
     End --> Summary["daily summary available"]
 ```
 
+## 5b. Automatic attendance loop
+
+```mermaid
+sequenceDiagram
+    participant T as Teacher
+    participant P as Phase 4 page
+    participant F as st.fragment (2 s)
+    participant C as Camera
+    participant R as recognition.py
+    participant D as database.py
+    T->>P: Start automatic attendance
+    P->>D: create_session(default_session())
+    P->>F: render automatic_scan(camera)
+    loop every 2 seconds while tab is open
+        F->>D: get_active_session()
+        alt end_time reached
+            F->>D: end_session() + finalize/Left Early
+            F->>P: flash message + full rerun
+        else still in class
+            F->>C: start + read one frame + stop
+            F->>R: recognize_frame(frame)
+            F->>D: apply_results() → log + mark_seen()
+            F->>P: annotated frame + counts
+        end
+    end
+```
+
+The loop is a Streamlit fragment (`st.fragment(run_every=2)`), so only the scan
+block reruns. The pure helpers in `auto_attendance.py` decide when to end and
+how to mark, which keeps the behaviour unit-testable without a camera.
+
 ## 6. Privacy and biometric lifecycle
 
 ```mermaid
@@ -332,4 +364,5 @@ flowchart TB
   Windows account and backups.
 - SQLite is the tested backend. MySQL support exists but was not executed on
   this laptop because MySQL is not installed.
-- Exit alerts only run while a recognition scan is active.
+- Automatic scanning, exit alerts and the self-end check run only while the
+  attendance tab is open; the browser version has no background service.

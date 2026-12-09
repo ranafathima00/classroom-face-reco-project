@@ -33,6 +33,11 @@ LOGIN_WINDOW_MINUTES = int(os.environ.get("LOGIN_WINDOW_MINUTES", "10"))
 LOCK_MINUTES = int(os.environ.get("LOCK_MINUTES", "5"))
 TOTP_ISSUER = "ClassroomFaceAttendance"
 
+# Visible build marker shown in the site header/footer, so it is obvious which
+# version of the interface the browser is currently serving.
+APP_VERSION = "1.0.0"
+APP_BUILD = "2026-12-09"
+
 # Optional email delivery for parent notifications (blank = in-app only).
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))

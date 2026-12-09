@@ -1,10 +1,14 @@
-"""Browser version of Phase 1 student registration.
+"""Landing page and student registration for the Classroom Face app.
 
 Run:
     streamlit run app_streamlit.py
 
 Then open:
     http://localhost:8501
+
+The page combines a website-style landing page (hero, workflow, platform cards,
+privacy callout, footer) with the registration form. Every feature page in
+``pages/`` shares the same warm-gray theme through ``ui_theme``.
 
 Fingerprint (Windows Hello) login only works on localhost. Password and face
 login also work on 127.0.0.1.
@@ -26,7 +30,14 @@ from PIL import Image
 
 from auth import require_login
 from biometrics import encrypt_face_files, load_face_image
-from config import DEFAULT_PHOTOS, MAX_PHOTOS, MIN_PHOTOS, normalise_roll_number
+from config import (
+    APP_BUILD,
+    APP_VERSION,
+    DEFAULT_PHOTOS,
+    MAX_PHOTOS,
+    MIN_PHOTOS,
+    normalise_roll_number,
+)
 from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
 from face_capture import FaceCapture
 from ui_theme import (
@@ -161,7 +172,7 @@ site_header(
         ("Platform", "#platform"),
         ("Register", "#registration"),
     ],
-    badge="Local-first",
+    badge=f"v{APP_VERSION} · Local-first",
 )
 
 # Clear the form for the NEXT student after a successful save.
@@ -264,34 +275,52 @@ feature_cards(
     "The sidebar holds the full workflow. Start with registration on this page.",
     [
         {
-            "icon": "🎥",
+            "icon": "camera",
             "title": "Live recognition",
-            "text": "Detects several faces at once and labels known students in real time.",
+            "text": (
+                "LBPH recognition labels several faces per frame, rejects weak "
+                "matches and logs the confidence behind every decision."
+            ),
         },
         {
-            "icon": "✅",
+            "icon": "clipboard",
             "title": "Attendance rules",
-            "text": "Present, Late, Absent and Left Early are applied from the class timing.",
+            "text": (
+                "Present, Late, Absent and Left Early come from the session clock, "
+                "late limit and exit/return timeline."
+            ),
         },
         {
-            "icon": "🔔",
+            "icon": "bell",
             "title": "Exit & absence alerts",
-            "text": "Notify teachers when a student leaves, returns or misses a lesson.",
+            "text": (
+                "Teachers and guardians are notified on exit, return, late arrival "
+                "and missed lessons, with optional SMTP delivery."
+            ),
         },
         {
-            "icon": "📝",
+            "icon": "document",
             "title": "Automatic summary",
-            "text": "A local AI-style lecture report with highlights and recommendations.",
+            "text": (
+                "Each session produces a local lecture report with attendance, "
+                "punctuality, CO₂ context and follow-up recommendations."
+            ),
         },
         {
-            "icon": "🌱",
+            "icon": "wind",
             "title": "CO₂ & environment",
-            "text": "IoT air-quality readings, ventilation alerts and classroom charts.",
+            "text": (
+                "Manual, CSV or HTTP IoT readings feed ventilation alerts and "
+                "classroom air-quality charts."
+            ),
         },
         {
-            "icon": "🛡️",
+            "icon": "shield",
             "title": "Security & privacy",
-            "text": "Hash-chain ledger, RBAC, tamper alerts and automatic biometric deletion.",
+            "text": (
+                "Encrypted photos, RBAC, a SHA-256 attendance ledger and consent-"
+                "aware retention keep biometric data local."
+            ),
         },
     ],
     eyebrow="Platform",
@@ -611,7 +640,8 @@ site_footer(
         ),
     ],
     note=(
-        "Face images stay on this laptop and are ignored by Git. "
-        "Build the model in Phase 2, then mark a class in Phase 4."
+        f"Build {APP_VERSION} · {APP_BUILD}. Face images stay on this laptop and "
+        "are ignored by Git. Build the model in Phase 2, then mark a class in "
+        "Phase 4."
     ),
 )
