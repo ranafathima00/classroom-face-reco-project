@@ -580,12 +580,23 @@ def test_front_page_theme_assets():
     assert "stDataFrame" in css
     assert "stFileUploaderDropzone" in css
     assert "stDownloadButton" in css
+    assert ".cf-hero-grid" in css
+    assert ".cf-hero-media" in css
     assert "@media" in css
     assert "prefers-reduced-motion" in css
 
+    # The classroom illustration is local, so the hero works offline.
+    hero_image = css_path.parent / "classroom.svg"
+    assert hero_image.exists(), "assets/classroom.svg backs the hero image"
+    assert ui_theme.DEFAULT_HERO_IMAGE == hero_image
+    assert ui_theme._image_data_uri(hero_image).startswith("data:image/svg+xml;base64,")
+    assert ui_theme._image_data_uri(css_path.parent / "missing.png") == ""
+
     config = css_path.parent.parent / ".streamlit" / "config.toml"
     assert config.exists(), ".streamlit/config.toml sets the app palette"
-    assert "#6366f1" in config.read_text(encoding="utf-8")
+    config_text = config.read_text(encoding="utf-8")
+    assert "#34322d" in config_text, "the app palette is warm gray"
+    assert "#6366f1" not in config_text, "the old indigo palette is gone"
 
 
 def test_ui_theme_escapes_values():

@@ -20,7 +20,8 @@ CLASSRFACE RECOproject/
 ├─ ui_theme.py                 # HTML/CSS components (hero, stat cards, feature grid)
 ├─ ui_student_details.py       # warm-gray "Student Details" profile card
 ├─ assets/                     # app icons, PWA icons and stylesheets
-├─ assets/theme.css            # app-wide stylesheet (indigo, safe to edit)
+├─ assets/theme.css            # app-wide stylesheet (warm gray, safe to edit)
+├─ assets/classroom.svg        # warm monochrome classroom illustration for the hero
 ├─ assets/student_details.css  # page-scoped monochrome profile stylesheet
 ├─ RUN_BROWSER.bat             # batch browser launcher
 ├─ RUN_PWA.bat                 # batch installable-app launcher
@@ -197,32 +198,37 @@ The landing and login screens have a custom look that is kept separate from the
 Python logic:
 
 - `assets/theme.css` - all colours, gradients, cards, animations and responsive
-  rules. Edit this file to restyle the front page; no Python changes needed.
-- `.streamlit/config.toml` - the app-wide palette (indigo primary, soft canvas,
-  dark ink) so every page matches the front page.
+  rules. Edit this file to restyle the app; no Python changes needed.
+- `.streamlit/config.toml` - the app-wide palette (warm-gray primary, paper
+  canvas, dark ink) so every page matches the front page.
+- `assets/classroom.svg` - the warm monochrome classroom illustration used in
+  the split hero. It ships with the project, so the hero works offline.
 - `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
-  `section()`, `stat_cards()`, `feature_cards()` and `footer()`. Every value is
+  `section()`, `stat_cards()`, `feature_cards()` and `footer()`. `hero()` takes
+  an optional local image and embeds it as a base64 data URI. Every value is
   HTML-escaped before rendering.
 - `app_streamlit.py` and `auth.py` only call those helpers, so registration,
   login and every other feature behaves exactly as before.
 
 The theme is additive: it polishes buttons, tabs, inputs and progress bars and
-adds the hero banner, KPI cards and feature grid. It also styles the sidebar
+adds the split hero banner (copy on the left, classroom illustration on the
+right), KPI cards and feature grid. It also styles the sidebar
 (logo, pill navigation with an active accent, profile chips and a full-width log
 out button) and is injected by `require_login()`, so every page uses the same
-modern look. That includes page headings, alerts, tables, select boxes, date
+warm-gray look. That includes page headings, alerts, tables, select boxes, date
 inputs, sliders, file uploaders, download buttons, charts, forms, code blocks,
 captions, dividers, toasts and tooltips. It never touches the database, face
 data or page logic.
 
 ### Student Details page (warm-gray monochrome)
 
-**Student Details** in the sidebar (`pages/13_Student_Details.py`) uses a
-different, page-scoped look inspired by a minimal profile mockup:
+**Student Details** in the sidebar (`pages/13_Student_Details.py`) shares the
+app-wide warm-gray palette and adds a more editorial profile layout inspired by
+a minimal mockup:
 
-- `assets/student_details.css` - warm-gray palette, serif student name, tall
-  grayscale portrait and pill action buttons. The `body:has(.cfd-root)` prefix
-  keeps it on this page only; every other page keeps the indigo theme.
+- `assets/student_details.css` - serif student name, tall grayscale portrait
+  and pill action buttons. The `body:has(.cfd-root)` prefix keeps these extra
+  layout rules on this page only; every other page keeps the shared theme.
 - `ui_student_details.py` - `inject_details_theme()`, `profile_card()` and
   `empty_card()`. All names, facts and photo URIs are HTML-escaped.
 - Teachers/admins pick a student; a student account sees only its own record.

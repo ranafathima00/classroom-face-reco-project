@@ -258,6 +258,7 @@ def _password_screen() -> None:
         ),
         eyebrow="Classroom Face Recognition",
         chips=["Password", "Face login", "Fingerprint (Windows Hello)"],
+        image=None,
     )
     st.caption(
         "Open **http://localhost:8501** for fingerprint login. "

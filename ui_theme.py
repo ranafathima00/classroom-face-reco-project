@@ -15,6 +15,7 @@ Usage::
 
 from __future__ import annotations
 
+import base64
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -22,7 +23,17 @@ from typing import Iterable, Mapping, Sequence
 
 import streamlit as st
 
-CSS_PATH = Path(__file__).resolve().parent / "assets" / "theme.css"
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+CSS_PATH = ASSETS_DIR / "theme.css"
+DEFAULT_HERO_IMAGE = ASSETS_DIR / "classroom.svg"
+_IMAGE_MIME = {
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
 
 
 @lru_cache(maxsize=1)
@@ -41,14 +52,39 @@ def inject_theme() -> None:
         st.html(f"<style>{css}</style>")
 
 
+@lru_cache(maxsize=8)
+def _image_data_uri(path: str | Path) -> str:
+    """Return a base64 ``data:`` URI for a local image, or an empty string.
+
+    Images are embedded so the hero works offline and does not depend on a
+    remote URL. Missing or unsupported files simply render no image.
+    """
+    try:
+        file_path = Path(path)
+        mime = _IMAGE_MIME.get(file_path.suffix.lower())
+        if not mime:
+            return ""
+        encoded = base64.b64encode(file_path.read_bytes()).decode("ascii")
+    except OSError:
+        return ""
+    return f"data:{mime};base64,{encoded}"
+
+
 def hero(
     title: str,
     highlight: str = "",
     subtitle: str = "",
     eyebrow: str = "",
     chips: Iterable[str] = (),
+    image: str | Path | None = DEFAULT_HERO_IMAGE,
+    image_alt: str = "Illustration of a quiet classroom with desks and a tall window",
+    image_caption: str = "Live classroom",
 ) -> None:
-    """Render the gradient hero banner at the top of a page."""
+    """Render the split hero banner at the top of a page.
+
+    The left side holds the copy; the right side shows the classroom image.
+    Pass ``image=None`` to render the copy on its own.
+    """
     chip_html = "".join(f'<span class="cf-chip">{escape(str(c))}</span>' for c in chips)
     highlight_html = f" <span>{escape(highlight)}</span>" if highlight else ""
     eyebrow_html = (
@@ -57,16 +93,39 @@ def hero(
         else ""
     )
     subtitle_html = f"<p>{escape(subtitle)}</p>" if subtitle else ""
+
+    image_uri = _image_data_uri(image) if image else ""
+    if image_uri:
+        caption_html = (
+            f'<figcaption><span class="cf-media-dot"></span>{escape(image_caption)}</figcaption>'
+            if image_caption
+            else ""
+        )
+        media_html = (
+            '<figure class="cf-hero-media">'
+            f'<img src="{escape(image_uri, quote=True)}" '
+            f'alt="{escape(image_alt, quote=True)}" loading="lazy">'
+            f"{caption_html}"
+            "</figure>"
+        )
+        body_class = ""
+    else:
+        media_html = ""
+        body_class = " solo"
+
     st.html(
         f"""
         <section class="cf-hero">
             <span class="cf-orb cf-orb-a"></span>
             <span class="cf-orb cf-orb-b"></span>
-            <div class="cf-hero-body">
-                {eyebrow_html}
-                <h1>{escape(title)}{highlight_html}</h1>
-                {subtitle_html}
-                <div class="cf-chips">{chip_html}</div>
+            <div class="cf-hero-grid">
+                <div class="cf-hero-body{body_class}">
+                    {eyebrow_html}
+                    <h1>{escape(title)}{highlight_html}</h1>
+                    {subtitle_html}
+                    <div class="cf-chips">{chip_html}</div>
+                </div>
+                {media_html}
             </div>
         </section>
         """
