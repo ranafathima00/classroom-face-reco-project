@@ -202,7 +202,9 @@ Python logic:
 - `.streamlit/config.toml` - the app-wide palette (warm-gray primary, paper
   canvas, dark ink) so every page matches the front page.
 - `assets/classroom.svg` - the warm monochrome classroom illustration used in
-  the split hero. It ships with the project, so the hero works offline.
+  the split hero. It ships with the project, so the hero works offline. To use
+  a real photo instead, save it as `assets/classroom.jpg` (or `.jpeg`, `.png`,
+  `.webp`) and restart the app; the hero picks it up automatically.
 - `ui_theme.py` - small helpers used by the page: `inject_theme()`, `hero()`,
   `section()`, `stat_cards()`, `feature_cards()` and `footer()`. `hero()` takes
   an optional local image and embeds it as a base64 data URI. Every value is

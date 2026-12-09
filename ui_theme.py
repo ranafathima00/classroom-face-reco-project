@@ -26,6 +26,14 @@ import streamlit as st
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 CSS_PATH = ASSETS_DIR / "theme.css"
 DEFAULT_HERO_IMAGE = ASSETS_DIR / "classroom.svg"
+# A real photo wins over the bundled illustration when the file is present.
+HERO_IMAGE_NAMES = (
+    "classroom.jpg",
+    "classroom.jpeg",
+    "classroom.png",
+    "classroom.webp",
+    "classroom.svg",
+)
 _IMAGE_MIME = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -34,6 +42,7 @@ _IMAGE_MIME = {
     ".webp": "image/webp",
     ".gif": "image/gif",
 }
+_AUTO_IMAGE = object()
 
 
 @lru_cache(maxsize=1)
@@ -52,22 +61,43 @@ def inject_theme() -> None:
         st.html(f"<style>{css}</style>")
 
 
-@lru_cache(maxsize=8)
+def hero_image_path() -> Path:
+    """Pick the hero image: a supplied classroom photo, else the illustration.
+
+    Drop ``assets/classroom.jpg`` (or ``.jpeg`` / ``.png`` / ``.webp``) into the
+    project and restart the app; it is used automatically. No code change is
+    needed. Without a photo the bundled SVG illustration is used.
+    """
+    for name in HERO_IMAGE_NAMES:
+        candidate = ASSETS_DIR / name
+        if candidate.exists():
+            return candidate
+    return DEFAULT_HERO_IMAGE
+
+
+@lru_cache(maxsize=16)
+def _encode_image(path: str, mtime_ns: int, size: int, mime: str) -> str:
+    encoded = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
 def _image_data_uri(path: str | Path) -> str:
     """Return a base64 ``data:`` URI for a local image, or an empty string.
 
     Images are embedded so the hero works offline and does not depend on a
-    remote URL. Missing or unsupported files simply render no image.
+    remote URL. Missing or unsupported files simply render no image. The cache
+    key includes mtime and size, so replacing the photo shows up on the next
+    rerun once the file changes.
     """
     try:
         file_path = Path(path)
         mime = _IMAGE_MIME.get(file_path.suffix.lower())
         if not mime:
             return ""
-        encoded = base64.b64encode(file_path.read_bytes()).decode("ascii")
+        stat = file_path.stat()
+        return _encode_image(str(file_path), stat.st_mtime_ns, stat.st_size, mime)
     except OSError:
         return ""
-    return f"data:{mime};base64,{encoded}"
 
 
 def hero(
@@ -76,14 +106,15 @@ def hero(
     subtitle: str = "",
     eyebrow: str = "",
     chips: Iterable[str] = (),
-    image: str | Path | None = DEFAULT_HERO_IMAGE,
-    image_alt: str = "Illustration of a quiet classroom with desks and a tall window",
+    image: str | Path | None | object = _AUTO_IMAGE,
+    image_alt: str = "A quiet classroom with rows of desks and a tall window",
     image_caption: str = "Live classroom",
 ) -> None:
     """Render the split hero banner at the top of a page.
 
     The left side holds the copy; the right side shows the classroom image.
-    Pass ``image=None`` to render the copy on its own.
+    By default the hero uses ``assets/classroom.jpg`` when present, otherwise
+    the bundled illustration. Pass ``image=None`` to render the copy alone.
     """
     chip_html = "".join(f'<span class="cf-chip">{escape(str(c))}</span>' for c in chips)
     highlight_html = f" <span>{escape(highlight)}</span>" if highlight else ""
@@ -94,6 +125,8 @@ def hero(
     )
     subtitle_html = f"<p>{escape(subtitle)}</p>" if subtitle else ""
 
+    if image is _AUTO_IMAGE:
+        image = hero_image_path()
     image_uri = _image_data_uri(image) if image else ""
     if image_uri:
         caption_html = (

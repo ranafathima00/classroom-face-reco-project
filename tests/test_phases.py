@@ -589,6 +589,7 @@ def test_front_page_theme_assets():
     hero_image = css_path.parent / "classroom.svg"
     assert hero_image.exists(), "assets/classroom.svg backs the hero image"
     assert ui_theme.DEFAULT_HERO_IMAGE == hero_image
+    assert ui_theme.hero_image_path() == hero_image
     assert ui_theme._image_data_uri(hero_image).startswith("data:image/svg+xml;base64,")
     assert ui_theme._image_data_uri(css_path.parent / "missing.png") == ""
 
@@ -597,6 +598,21 @@ def test_front_page_theme_assets():
     config_text = config.read_text(encoding="utf-8")
     assert "#34322d" in config_text, "the app palette is warm gray"
     assert "#6366f1" not in config_text, "the old indigo palette is gone"
+
+
+def test_hero_prefers_supplied_photo(tmp_path, monkeypatch):
+    import ui_theme
+
+    photo = tmp_path / "classroom.png"
+    photo.write_bytes(b"\x89PNG\r\n\x1a\n sample")
+    monkeypatch.setattr(ui_theme, "ASSETS_DIR", tmp_path)
+    monkeypatch.setattr(ui_theme, "DEFAULT_HERO_IMAGE", tmp_path / "classroom.svg")
+
+    assert ui_theme.hero_image_path() == photo
+    assert ui_theme._image_data_uri(photo).startswith("data:image/png;base64,")
+
+    photo.unlink()
+    assert ui_theme.hero_image_path() == tmp_path / "classroom.svg"
 
 
 def test_ui_theme_escapes_values():
