@@ -1,33 +1,33 @@
 /* ==========================================================================
-   Student Details - warm-gray monochrome profile page (page-scoped)
+   Student Details - pastel lavender profile page (page-scoped)
    --------------------------------------------------------------------------
    This stylesheet is injected only by pages/13_Student_Details.py. The
    body:has(.cfd-root) prefix keeps the palette on that page: when you open a
-   different page the marker element disappears and the indigo theme returns.
+   different page the marker element disappears and the pastel theme returns.
    ========================================================================== */
 
 /* Palette override: every var(--cf-*) rule in theme.css follows along. */
 body:has(.cfd-root) .stApp {
-    --cf-brand: #34322d;
-    --cf-brand-2: #57544d;
-    --cf-accent: #8b877e;
-    --cf-grad: linear-gradient(135deg, #34322d 0%, #57544d 60%, #8b877e 100%);
+    --cf-brand: #7b6aa3;
+    --cf-brand-2: #a892c9;
+    --cf-accent: #b57fa3;
+    --cf-grad: linear-gradient(135deg, #a892c9 0%, #d9b8d9 52%, #f4c6cf 100%);
     --cf-grad-soft: linear-gradient(
         135deg,
-        rgba(52, 50, 45, 0.10),
-        rgba(139, 135, 126, 0.10)
+        rgba(168, 146, 201, 0.20),
+        rgba(244, 198, 207, 0.20)
     );
 
-    --cf-ink: #23221d;
-    --cf-muted: #767268;
-    --cf-surface: #f7f5f0;
-    --cf-surface-2: #f1eee8;
-    --cf-line: #dcd8cf;
-    --cf-canvas: #e8e5de;
+    --cf-ink: #322c3f;
+    --cf-muted: #756e84;
+    --cf-surface: #fdfbff;
+    --cf-surface-2: #f8f2fb;
+    --cf-line: #e7dcf1;
+    --cf-canvas: #f3edf8;
 
     background:
         radial-gradient(900px 460px at 88% -10%, rgba(255, 255, 255, 0.65), transparent 60%),
-        radial-gradient(700px 420px at 0% 105%, rgba(120, 115, 104, 0.16), transparent 60%),
+        radial-gradient(700px 420px at 0% 105%, rgba(150, 130, 172, 0.16), transparent 60%),
         var(--cf-canvas);
 }
 
@@ -37,54 +37,50 @@ body:has(.cfd-root) [data-testid="stMainBlockContainer"] {
     padding-bottom: 3rem;
 }
 
-/* Sidebar: warm paper instead of the indigo glass */
+/* Sidebar: pastel paper instead of the indigo glass */
 body:has(.cfd-root) [data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #f4f2ed 0%, #ebe8e1 58%, #e3dfd7 100%);
+    background: linear-gradient(180deg, #fbf6ff 0%, #f4ecfa 58%, #efe4f4 100%);
     border-right: 1px solid var(--cf-line);
-    box-shadow: 12px 0 40px -32px rgba(35, 34, 29, 0.45);
-}
-
-body:has(.cfd-root) [data-testid="stSidebarHeader"] img {
-    filter: grayscale(1);
+    box-shadow: 12px 0 40px -32px rgba(86, 68, 112, 0.45);
 }
 
 body:has(.cfd-root) [data-testid="stSidebarNavLink"] {
-    color: #5c594f;
+    color: #6c6379;
 }
 
 body:has(.cfd-root) [data-testid="stSidebarNavLink"]:hover {
-    background: rgba(52, 50, 45, 0.07);
-    border-color: rgba(52, 50, 45, 0.18);
-    color: #23221d;
+    background: rgba(86, 68, 112, 0.07);
+    border-color: rgba(86, 68, 112, 0.18);
+    color: #322c3f;
 }
 
 body:has(.cfd-root) [data-testid="stSidebarNavLink"][aria-current="page"] {
-    background: linear-gradient(135deg, rgba(52, 50, 45, 0.15), rgba(139, 135, 126, 0.15));
-    border-color: rgba(52, 50, 45, 0.30);
-    color: #23221d;
-    box-shadow: inset 3px 0 0 0 #34322d;
+    background: linear-gradient(135deg, rgba(86, 68, 112, 0.15), rgba(181, 127, 163, 0.15));
+    border-color: rgba(86, 68, 112, 0.30);
+    color: #322c3f;
+    box-shadow: inset 3px 0 0 0 #7b6aa3;
 }
 
 body:has(.cfd-root) [data-testid="stSidebarNavViewButton"] {
-    color: #34322d;
-    border-color: rgba(52, 50, 45, 0.32);
-    background: rgba(52, 50, 45, 0.04);
+    color: #7b6aa3;
+    border-color: rgba(86, 68, 112, 0.32);
+    background: rgba(86, 68, 112, 0.04);
 }
 
 body:has(.cfd-root) [data-testid="stSidebarNavViewButton"]:hover {
-    background: rgba(52, 50, 45, 0.09);
-    border-color: rgba(52, 50, 45, 0.55);
+    background: rgba(86, 68, 112, 0.09);
+    border-color: rgba(86, 68, 112, 0.55);
 }
 
 body:has(.cfd-root) [data-testid="stSidebarCollapseButton"] button:hover {
-    background: rgba(52, 50, 45, 0.08);
-    color: #23221d;
+    background: rgba(86, 68, 112, 0.08);
+    color: #322c3f;
 }
 
 body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] {
-    background: rgba(52, 50, 45, 0.06);
-    border-color: rgba(52, 50, 45, 0.14);
-    color: #5c594f;
+    background: rgba(86, 68, 112, 0.06);
+    border-color: rgba(86, 68, 112, 0.14);
+    color: #6c6379;
 }
 
 /* --------------------------------------------------------------------------
@@ -101,10 +97,12 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     align-items: center;
     padding: 2.3rem 2.3rem 2.5rem;
     border-radius: 34px;
-    background: linear-gradient(160deg, #fbf9f5 0%, #f2efe9 100%);
-    border: 1px solid rgba(255, 255, 255, 0.7);
+    background:
+        radial-gradient(680px 320px at 92% -8%, rgba(244, 198, 207, 0.45), transparent 60%),
+        linear-gradient(160deg, #fffdff 0%, #f4ecfa 100%);
+    border: 1px solid rgba(123, 106, 163, 0.16);
     box-shadow:
-        0 40px 80px -56px rgba(35, 34, 29, 0.55),
+        0 40px 80px -56px rgba(86, 68, 112, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.85);
     animation: cfd-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -128,14 +126,14 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     font-weight: 600;
     letter-spacing: 0.22em;
     text-transform: uppercase;
-    color: #8b877e;
+    color: #b57fa3;
 }
 
 .cfd-eyebrow::before {
     content: "";
     width: 26px;
     height: 1px;
-    background: #b6b1a6;
+    background: #c4aede;
 }
 
 .cfd-title {
@@ -144,7 +142,7 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     font-size: clamp(1.7rem, 2.5vw, 2.4rem);
     font-weight: 400;
     letter-spacing: -0.015em;
-    color: #23221d;
+    color: #322c3f;
 }
 
 .cfd-name {
@@ -154,11 +152,11 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     font-weight: 400;
     line-height: 0.98;
     letter-spacing: -0.03em;
-    color: #1f1e19;
+    color: #2f2a3a;
 }
 
 .cfd-name .cfd-soft {
-    color: #8b877e;
+    color: #b57fa3;
 }
 
 .cfd-meta {
@@ -173,27 +171,27 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     font-weight: 600;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: #9a958a;
+    color: #a79cb5;
 }
 
 .cfd-meta .v {
     margin-top: 0.22rem;
     font-size: 0.97rem;
     font-weight: 600;
-    color: #2c2b25;
+    color: #322c3f;
 }
 
 .cfd-rule {
     height: 1px;
     margin: 1.5rem 0 1.2rem;
-    background: linear-gradient(90deg, #d8d3c8, rgba(216, 211, 200, 0));
+    background: linear-gradient(90deg, #d9c9e8, rgba(217, 201, 232, 0));
 }
 
 .cfd-note {
     max-width: 48ch;
     font-size: 0.9rem;
     line-height: 1.6;
-    color: #767268;
+    color: #756e84;
 }
 
 .cfd-tags {
@@ -208,9 +206,9 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     border-radius: 999px;
     font-size: 0.71rem;
     font-weight: 600;
-    color: #4a473f;
-    background: #eeeae2;
-    border: 1px solid #ddd8ce;
+    color: #5c5468;
+    background: #f6eefb;
+    border: 1px solid #e7dcf1;
 }
 
 /* Portrait */
@@ -225,8 +223,9 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     max-height: 430px;
     object-fit: cover;
     border-radius: 26px;
-    filter: grayscale(1) contrast(1.03);
-    box-shadow: 0 34px 60px -36px rgba(35, 34, 29, 0.6);
+    filter: saturate(0.94) contrast(1.02);
+    border: 1px solid rgba(123, 106, 163, 0.18);
+    box-shadow: 0 34px 60px -36px rgba(86, 68, 112, 0.55);
 }
 
 .cfd-photo.empty {
@@ -236,9 +235,9 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     aspect-ratio: 4 / 5;
     max-height: 430px;
     border-radius: 26px;
-    background: #e6e2da;
-    border: 1px dashed #c9c4b8;
-    color: #9a958a;
+    background: linear-gradient(160deg, #f6eefb 0%, #fbe7ee 100%);
+    border: 1px dashed #d9c9e8;
+    color: #a79cb5;
     font-size: 0.74rem;
     font-weight: 600;
     letter-spacing: 0.14em;
@@ -253,11 +252,11 @@ body:has(.cfd-root) [data-testid="stSidebarUserContent"] [data-testid="stCaption
     font-size: 0.66rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #9a958a;
+    color: #a79cb5;
 }
 
 .cfd-photo-meta strong {
-    color: #5c594f;
+    color: #6c6379;
     font-weight: 600;
 }
 
@@ -269,17 +268,17 @@ body:has(.cfd-root) [data-testid="stWidgetLabel"] p {
     font-weight: 600;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: #8b877e;
+    color: #b57fa3;
 }
 
 body:has(.cfd-root) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
-    background: #f7f5f0;
-    border-color: #d8d3c8 !important;
+    background: #fdfbff;
+    border-color: #ddcceb !important;
     border-radius: 14px !important;
 }
 
 body:has(.cfd-root) [data-testid="stSelectbox"] [data-baseweb="select"] > div:hover {
-    border-color: rgba(52, 50, 45, 0.45) !important;
+    border-color: rgba(86, 68, 112, 0.45) !important;
 }
 
 body:has(.cfd-root) .stButton > button,
@@ -291,22 +290,22 @@ body:has(.cfd-root) [data-testid="stFormSubmitButton"] button {
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #f7f5f0;
-    background: linear-gradient(135deg, #34322d, #57544d);
+    color: #fdfbff;
+    background: linear-gradient(135deg, #7b6aa3, #a892c9);
     border: 1px solid transparent;
-    box-shadow: 0 16px 30px -18px rgba(35, 34, 29, 0.7);
+    box-shadow: 0 16px 30px -18px rgba(58, 46, 77, 0.7);
 }
 
 body:has(.cfd-root) .stButton > button[kind="secondary"] {
-    color: #34322d;
+    color: #7b6aa3;
     background: transparent;
-    border: 1px solid #c9c4b8;
+    border: 1px solid #d9c9e8;
     box-shadow: none;
 }
 
 body:has(.cfd-root) .stButton > button[kind="secondary"]:hover {
-    background: rgba(52, 50, 45, 0.06);
-    border-color: rgba(52, 50, 45, 0.4);
+    background: rgba(86, 68, 112, 0.06);
+    border-color: rgba(86, 68, 112, 0.4);
 }
 
 body:has(.cfd-root) .stButton > button:hover {
@@ -314,29 +313,29 @@ body:has(.cfd-root) .stButton > button:hover {
 }
 
 body:has(.cfd-root) .stTabs [role="tablist"] {
-    background: #e9e5dd;
-    border-color: #dcd8cf;
+    background: #efe7f7;
+    border-color: #e7dcf1;
 }
 
 body:has(.cfd-root) .stTabs [data-testid="stTab"][aria-selected="true"] {
-    background: #fbf9f5;
-    color: #23221d;
+    background: #fffdff;
+    color: #322c3f;
 }
 
 body:has(.cfd-root) .stTabs [data-testid="stTab"][aria-selected="true"] p {
-    color: #23221d;
+    color: #322c3f;
 }
 
 body:has(.cfd-root) [data-testid="stDataFrame"] [role="columnheader"] {
-    background: #efece5;
+    background: #f6eefb;
 }
 
 body:has(.cfd-root) [data-testid="stExpander"] {
-    background: #f7f5f0;
+    background: #fdfbff;
 }
 
 body:has(.cfd-root) [data-testid="stProgress"] > div > div > div > div {
-    background: linear-gradient(135deg, #34322d, #8b877e);
+    background: linear-gradient(135deg, #7b6aa3, #b57fa3);
 }
 
 /* --------------------------------------------------------------------------

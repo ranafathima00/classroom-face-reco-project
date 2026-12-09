@@ -4,10 +4,10 @@ import launcher
 import pwa_app
 
 
-def test_manifest_uses_the_warm_gray_theme():
+def test_manifest_uses_the_pastel_theme():
     manifest = pwa_app.MANIFEST
-    assert manifest["theme_color"] == "#34322d"
-    assert manifest["background_color"] == "#e8e5de"
+    assert manifest["theme_color"] == "#7b6aa3"
+    assert manifest["background_color"] == "#f3edf8"
     assert manifest["display"] == "standalone"
     assert manifest["start_url"] == "/"
 
@@ -18,7 +18,7 @@ def test_manifest_shortcuts_open_key_pages():
 
 
 def test_service_worker_cache_is_versioned():
-    assert 'classroom-attendance-shell-v4' in pwa_app.SERVICE_WORKER
+    assert 'classroom-attendance-shell-v5' in pwa_app.SERVICE_WORKER
 
 
 def test_launcher_uses_localhost_for_fingerprint_login():

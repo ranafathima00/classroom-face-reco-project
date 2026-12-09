@@ -1,7 +1,7 @@
-"""Student Details - warm-gray profile page.
+"""Student Details - pastel lavender profile page.
 
 A single-screen student record in the style of the reference design: a serif
-name on the left, a tall grayscale portrait on the right, labelled facts in
+name on the left, a tall portrait on the right, labelled facts in
 between, and Update / Log actions. Teachers and admins can pick any student;
 a student account sees only its own record.
 """

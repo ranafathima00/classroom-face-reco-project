@@ -602,7 +602,7 @@ def test_front_page_theme_assets():
     config = css_path.parent.parent / ".streamlit" / "config.toml"
     assert config.exists(), ".streamlit/config.toml sets the app palette"
     config_text = config.read_text(encoding="utf-8")
-    assert "#34322d" in config_text, "the app palette is warm gray"
+    assert "#7b6aa3" in config_text, "the app palette is pastel lavender"
     assert "#6366f1" not in config_text, "the old indigo palette is gone"
 
 
@@ -648,7 +648,7 @@ def test_ui_theme_escapes_values():
 
 
 # ---------------------------------------------------------------------------
-# Student Details page (warm-gray monochrome profile).
+# Student Details page (pastel lavender profile).
 # ---------------------------------------------------------------------------
 def test_student_details_page_assets():
     from pathlib import Path

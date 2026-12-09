@@ -25,7 +25,7 @@ What the system does end to end:
 - **Trust features** - password, fingerprint and staff-face login, optional
   TOTP 2FA, RBAC, a SHA-256 attendance ledger and consent-aware retention.
 
-The interface is a custom warm-gray design served by Streamlit. The front page
+The interface is a custom pastel lavender design served by Streamlit. The front page
 is a website-style landing page with a real classroom photo, a four-step
 workflow, platform cards, a privacy band and a multi-column footer. The same
 theme is injected into every page.
@@ -43,17 +43,17 @@ theme is injected into every page.
 CLASSRFACE RECOproject/
 ├─ app_streamlit.py            # landing page + student registration
 ├─ pwa_app.py                  # installable PWA wrapper (manifest + service worker)
-├─ make_icons.py               # regenerates the warm-gray app/PWA icons
+├─ make_icons.py               # regenerates the pastel app/PWA icons
 ├─ main.py                     # desktop entry point (Tkinter)
 ├─ launcher.py                 # Python source for the EXE launcher (app-window mode)
 ├─ auto_attendance.py          # timed automatic attendance helpers
 ├─ ui_theme.py                 # HTML/CSS components and inline SVG icon set
-├─ ui_student_details.py       # warm-gray Student Details profile card
+├─ ui_student_details.py       # pastel Student Details profile card
 ├─ assets/
-│  ├─ theme.css                # app-wide warm-gray stylesheet
+│  ├─ theme.css                # app-wide pastel lavender stylesheet
 │  ├─ classroom.jpg            # real classroom photo used by the hero
 │  ├─ classroom.svg            # bundled fallback illustration
-│  ├─ student_details.css      # page-scoped monochrome profile styles
+│  ├─ student_details.css      # page-scoped pastel profile styles
 │  └─ app.ico / app.png / icon-*.png
 ├─ pages/                      # all Streamlit feature pages
 │  ├─ 0_Manage_Students.py     # admin edits, deletions and login accounts
@@ -185,7 +185,7 @@ it uses your normal browser profile, so a fingerprint enrolled once is available
 in the app window too.
 
 The EXE runs `pwa_app.py`, so the site is also **installable as a PWA** (see 2d).
-The app icons use the same warm-gray `CF` mark as the website header; regenerate
+The app icons use the same pastel `CF` mark as the website header; regenerate
 them after a design change with:
 
 ```powershell
@@ -208,7 +208,7 @@ is committed instead.
 
 `pwa_app.py` adds a web-app manifest and service worker to the normal Streamlit
 server. That is what makes the browser show an **Install** option. The manifest
-uses the warm-gray theme (`#34322d` title bar, `#e8e5de` background) and adds
+uses the pastel theme (`#7b6aa3` title bar, `#f3edf8` background) and adds
 **Start attendance** and **Teacher dashboard** shortcuts to the installed app.
 
 1. Start the app with `ClassroomAttendanceLauncher.exe`, `RUN_APP.bat`,
@@ -260,8 +260,8 @@ Python logic:
 
 - `assets/theme.css` - all colours, gradients, cards, animations and responsive
   rules. Edit this file to restyle the app; no Python changes needed.
-- `.streamlit/config.toml` - the app-wide palette (warm-gray primary, paper
-  canvas, dark ink) so every page matches the front page.
+- `.streamlit/config.toml` - the app-wide palette (pastel lavender primary, soft
+  lavender canvas, dark plum ink) so every page matches the front page.
 - `assets/classroom.jpg` - the real classroom photo used by the hero, with
   `assets/classroom.svg` as the offline fallback. Replace the JPEG (or use
   `.jpeg/.png/.webp`) and restart; no code change is needed.
@@ -286,24 +286,24 @@ turns the front page into a website-style landing page. That includes:
 - a split hero with a real classroom photo, two calls to action, a KPI band and
   a numbered four-step workflow;
 - a six-card platform grid with original line icons, the registration form, and
-  a dark privacy callout;
+  a pastel privacy callout;
 - a multi-column footer with a build marker and links to the main pages and the
   security/privacy views.
 
 It also styles the sidebar (logo, pill navigation with an active accent, profile
 chips and a full-width log out button) and is injected by `require_login()`, so
-every page uses the same warm-gray look. That includes page headings, alerts,
+every page uses the same pastel look. That includes page headings, alerts,
 tables, select boxes, date inputs, sliders, file uploaders, download buttons,
 charts, forms, code blocks, captions, dividers, toasts and tooltips. It never
 touches the database, face data or page logic.
 
-### Student Details page (warm-gray monochrome)
+### Student Details page (pastel lavender)
 
 **Student Details** in the sidebar (`pages/13_Student_Details.py`) shares the
-app-wide warm-gray palette and adds a more editorial profile layout inspired by
+app-wide pastel palette and adds a more editorial profile layout inspired by
 a minimal mockup:
 
-- `assets/student_details.css` - serif student name, tall grayscale portrait
+- `assets/student_details.css` - serif student name, tall portrait
   and pill action buttons. The `body:has(.cfd-root)` prefix keeps these extra
   layout rules on this page only; every other page keeps the shared theme.
 - `ui_student_details.py` - `inject_details_theme()`, `profile_card()` and

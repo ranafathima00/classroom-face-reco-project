@@ -31,9 +31,9 @@ ASSETS_DIR = BASE_DIR / "assets"
 
 APP_NAME = "Classroom Attendance"
 APP_SHORT_NAME = "Attendance"
-# Warm-gray palette shared with assets/theme.css.
-THEME_COLOR = "#34322d"
-BACKGROUND_COLOR = "#e8e5de"
+# Pastel lavender palette shared with assets/theme.css.
+THEME_COLOR = "#7b6aa3"
+BACKGROUND_COLOR = "#f3edf8"
 
 MANIFEST = {
     "name": APP_NAME,
@@ -108,7 +108,7 @@ SERVICE_WORKER = """\
  * server briefly restarts. Streamlit's own requests are network-first, so the
  * UI never shows stale data.
  */
-const CACHE_NAME = "classroom-attendance-shell-v4";
+const CACHE_NAME = "classroom-attendance-shell-v5";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

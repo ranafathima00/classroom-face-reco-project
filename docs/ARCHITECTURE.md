@@ -38,7 +38,7 @@ flowchart LR
 | `database.py` | Schema + migrations, students, sessions, attendance, notifications, consent, audit, login attempts, 2FA state, reports. Also the hash-chain ledger, emergency alerts, known devices, recognition events, offline queue, DB-change log and tamper detection. |
 | `permissions.py` | Named RBAC permission matrix (`admin`/`teacher`/`student`) and `can()` / `require_permission()` helpers. |
 | `lecture_summary.py` | Offline, deterministic lecture summary from attendance, movement, CO2 and teacher notes. |
-| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (brand bar, split hero with CTA links, KPI band, numbered workflow, feature grid with inline SVG icons, dark callout, multi-column footer with build marker) and the warm-gray stylesheet they use. |
+| `ui_theme.py` + `assets/theme.css` | App-wide HTML/CSS components (brand bar, split hero with CTA links, KPI band, numbered workflow, feature grid with inline SVG icons, pastel callout, multi-column footer with build marker) and the pastel stylesheet they use. |
 | `assets/classroom.jpg` | Real classroom photo (CC0, Wikimedia Commons) embedded as the hero image; `assets/classroom.svg` is the automatic fallback. |
 | `ui_student_details.py` + `assets/student_details.css` | Page-scoped Student Details profile layout (serif name, grayscale portrait, Update/Log actions). |
 | `auto_attendance.py` | Pure timing/marking helpers for fully automatic attendance: quick session defaults, self-end check and per-frame marking. |

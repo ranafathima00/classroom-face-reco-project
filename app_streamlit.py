@@ -8,7 +8,7 @@ Then open:
 
 The page combines a website-style landing page (hero, workflow, platform cards,
 privacy callout, footer) with the registration form. Every feature page in
-``pages/`` shares the same warm-gray theme through ``ui_theme``.
+``pages/`` shares the same pastel lavender theme through ``ui_theme``.
 
 Fingerprint (Windows Hello) login only works on localhost. Password and face
 login also work on 127.0.0.1.

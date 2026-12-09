@@ -1,43 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" role="img" aria-label="Illustration of a quiet classroom with rows of desks, a chalkboard and a tall window">
   <defs>
     <linearGradient id="paper" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#f3f0ea"/>
-      <stop offset="0.55" stop-color="#e8e5de"/>
-      <stop offset="1" stop-color="#d8d3c8"/>
+      <stop offset="0" stop-color="#f8f2fb"/>
+      <stop offset="0.55" stop-color="#f3edf8"/>
+      <stop offset="1" stop-color="#ddcceb"/>
     </linearGradient>
     <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e4e0d8"/>
-      <stop offset="1" stop-color="#cbc5ba"/>
+      <stop offset="0" stop-color="#ece4f3"/>
+      <stop offset="1" stop-color="#d9c9e8"/>
     </linearGradient>
     <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b3ada1"/>
-      <stop offset="1" stop-color="#8b877e"/>
+      <stop offset="0" stop-color="#c4aede"/>
+      <stop offset="1" stop-color="#b57fa3"/>
     </linearGradient>
     <linearGradient id="windowLight" x1="0" y1="0" x2="0.7" y2="1">
-      <stop offset="0" stop-color="#fbf9f5" stop-opacity="0.95"/>
-      <stop offset="0.6" stop-color="#f3f0ea" stop-opacity="0.65"/>
-      <stop offset="1" stop-color="#f3f0ea" stop-opacity="0"/>
+      <stop offset="0" stop-color="#fffdff" stop-opacity="0.95"/>
+      <stop offset="0.6" stop-color="#f8f2fb" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#f8f2fb" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="board" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="#3b3934"/>
-      <stop offset="1" stop-color="#26241f"/>
+      <stop offset="0" stop-color="#4a3f5c"/>
+      <stop offset="1" stop-color="#322c3f"/>
     </linearGradient>
     <linearGradient id="deskTop" x1="0" y1="0" x2="0.2" y2="1">
-      <stop offset="0" stop-color="#7a766c"/>
-      <stop offset="1" stop-color="#5c594f"/>
+      <stop offset="0" stop-color="#9a8bb0"/>
+      <stop offset="1" stop-color="#6c6379"/>
     </linearGradient>
     <linearGradient id="deskFront" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#57544d"/>
-      <stop offset="1" stop-color="#3f3d37"/>
+      <stop offset="0" stop-color="#a892c9"/>
+      <stop offset="1" stop-color="#4a3f5c"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.72" cy="0.32" r="0.5">
-      <stop offset="0" stop-color="#fbf9f5" stop-opacity="0.85"/>
-      <stop offset="0.55" stop-color="#efece5" stop-opacity="0.28"/>
-      <stop offset="1" stop-color="#efece5" stop-opacity="0"/>
+      <stop offset="0" stop-color="#fffdff" stop-opacity="0.85"/>
+      <stop offset="0.55" stop-color="#f6eefb" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#f6eefb" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="vignette" cx="0.5" cy="0.46" r="0.78">
-      <stop offset="0.62" stop-color="#1f1e19" stop-opacity="0"/>
-      <stop offset="1" stop-color="#1f1e19" stop-opacity="0.42"/>
+      <stop offset="0.62" stop-color="#2f2a3a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#2f2a3a" stop-opacity="0.42"/>
     </radialGradient>
     <filter id="grain" x="0" y="0" width="100%" height="100%">
       <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" result="noise"/>
@@ -61,10 +61,10 @@
   <!-- Back wall and floor -->
   <rect x="0" y="0" width="800" height="700" fill="url(#wall)"/>
   <rect x="0" y="690" width="800" height="310" fill="url(#floor)"/>
-  <path d="M0 690 L800 690" stroke="#8b877e" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M0 690 L800 690" stroke="#b57fa3" stroke-opacity="0.35" stroke-width="2"/>
 
   <!-- Floorboard seams (perspective) -->
-  <g stroke="#6c685f" stroke-opacity="0.22" stroke-width="2" fill="none">
+  <g stroke="#8a7a9c" stroke-opacity="0.22" stroke-width="2" fill="none">
     <path d="M-40 760 L840 720"/>
     <path d="M-40 820 L840 770"/>
     <path d="M-40 900 L840 840"/>
@@ -77,15 +77,15 @@
   <!-- Tall arched window (right) -->
   <g>
     <path d="M520 120 Q600 40 680 120 L680 470 L520 470 Z" fill="url(#windowLight)"/>
-    <path d="M520 120 Q600 40 680 120 L680 470 L520 470 Z" fill="none" stroke="#8b877e" stroke-width="7" stroke-opacity="0.8"/>
-    <path d="M600 78 L600 470 M520 250 L680 250 M520 360 L680 360" stroke="#8b877e" stroke-width="5" stroke-opacity="0.65"/>
-    <path d="M520 470 L500 486 L700 486 L680 470 Z" fill="#8b877e" fill-opacity="0.55"/>
+    <path d="M520 120 Q600 40 680 120 L680 470 L520 470 Z" fill="none" stroke="#b57fa3" stroke-width="7" stroke-opacity="0.8"/>
+    <path d="M600 78 L600 470 M520 250 L680 250 M520 360 L680 360" stroke="#b57fa3" stroke-width="5" stroke-opacity="0.65"/>
+    <path d="M520 470 L500 486 L700 486 L680 470 Z" fill="#b57fa3" fill-opacity="0.55"/>
     <!-- warm haze spilling in -->
     <ellipse cx="600" cy="300" rx="230" ry="240" fill="url(#glow)" filter="url(#soft)" opacity="0.9"/>
   </g>
 
   <!-- Light shafts -->
-  <g fill="#fbf9f5" opacity="0.16" filter="url(#soft)">
+  <g fill="#fffdff" opacity="0.16" filter="url(#soft)">
     <path d="M560 160 L760 520 L660 540 L470 210 Z"/>
     <path d="M620 180 L800 430 L720 470 L560 230 Z"/>
   </g>
@@ -93,66 +93,66 @@
   <!-- Chalkboard (left) -->
   <g>
     <rect x="60" y="150" width="360" height="250" rx="10" fill="url(#board)"/>
-    <rect x="60" y="150" width="360" height="250" rx="10" fill="none" stroke="#57544d" stroke-width="12"/>
-    <rect x="60" y="150" width="360" height="250" rx="10" fill="none" stroke="#2b2924" stroke-width="2" opacity="0.6"/>
+    <rect x="60" y="150" width="360" height="250" rx="10" fill="none" stroke="#a892c9" stroke-width="12"/>
+    <rect x="60" y="150" width="360" height="250" rx="10" fill="none" stroke="#322c3f" stroke-width="2" opacity="0.6"/>
     <!-- faint chalk marks: attendance ticks and a simple chart, no readable text -->
-    <g stroke="#e8e5de" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round" fill="none">
+    <g stroke="#f3edf8" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round" fill="none">
       <path d="M96 200 L126 230 M126 200 L96 230"/>
       <path d="M150 200 L180 230 M180 200 L150 230"/>
       <path d="M204 200 L234 230 M234 200 L204 230"/>
       <path d="M258 200 L288 230 M288 200 L258 230"/>
       <path d="M96 268 L372 268" stroke-opacity="0.28"/>
       <path d="M96 300 L150 300 L150 330 L210 330 L210 292 L270 292 L270 344 L330 344 L330 312 L372 312" stroke-opacity="0.55"/>
-      <circle cx="150" cy="300" r="5" fill="#e8e5de" fill-opacity="0.6" stroke="none"/>
-      <circle cx="270" cy="292" r="5" fill="#e8e5de" fill-opacity="0.6" stroke="none"/>
-      <circle cx="330" cy="312" r="5" fill="#e8e5de" fill-opacity="0.6" stroke="none"/>
+      <circle cx="150" cy="300" r="5" fill="#f3edf8" fill-opacity="0.6" stroke="none"/>
+      <circle cx="270" cy="292" r="5" fill="#f3edf8" fill-opacity="0.6" stroke="none"/>
+      <circle cx="330" cy="312" r="5" fill="#f3edf8" fill-opacity="0.6" stroke="none"/>
       <path d="M96 360 L200 360 M220 360 L300 360" stroke-opacity="0.35"/>
     </g>
     <!-- chalk tray -->
-    <rect x="52" y="402" width="376" height="16" rx="8" fill="#57544d"/>
-    <rect x="70" y="398" width="46" height="8" rx="4" fill="#e8e5de" opacity="0.85"/>
-    <rect x="128" y="400" width="26" height="7" rx="3.5" fill="#b6b1a6" opacity="0.8"/>
+    <rect x="52" y="402" width="376" height="16" rx="8" fill="#a892c9"/>
+    <rect x="70" y="398" width="46" height="8" rx="4" fill="#f3edf8" opacity="0.85"/>
+    <rect x="128" y="400" width="26" height="7" rx="3.5" fill="#c4aede" opacity="0.8"/>
   </g>
 
   <!-- Hanging pendant lamps -->
-  <g stroke="#34322d" stroke-width="3" fill="none" opacity="0.85">
+  <g stroke="#7b6aa3" stroke-width="3" fill="none" opacity="0.85">
     <path d="M330 0 L330 92"/>
     <path d="M430 0 L430 60"/>
   </g>
   <g>
-    <path d="M296 92 L364 92 L352 128 L308 128 Z" fill="#3f3d37"/>
-    <ellipse cx="330" cy="128" rx="22" ry="7" fill="#efece5" opacity="0.9"/>
-    <ellipse cx="330" cy="140" rx="52" ry="34" fill="#fbf9f5" opacity="0.18" filter="url(#soft2)"/>
-    <path d="M402 60 L458 60 L448 90 L412 90 Z" fill="#3f3d37"/>
-    <ellipse cx="430" cy="90" rx="18" ry="6" fill="#efece5" opacity="0.85"/>
-    <ellipse cx="430" cy="100" rx="42" ry="28" fill="#fbf9f5" opacity="0.14" filter="url(#soft2)"/>
+    <path d="M296 92 L364 92 L352 128 L308 128 Z" fill="#4a3f5c"/>
+    <ellipse cx="330" cy="128" rx="22" ry="7" fill="#f6eefb" opacity="0.9"/>
+    <ellipse cx="330" cy="140" rx="52" ry="34" fill="#fffdff" opacity="0.18" filter="url(#soft2)"/>
+    <path d="M402 60 L458 60 L448 90 L412 90 Z" fill="#4a3f5c"/>
+    <ellipse cx="430" cy="90" rx="18" ry="6" fill="#f6eefb" opacity="0.85"/>
+    <ellipse cx="430" cy="100" rx="42" ry="28" fill="#fffdff" opacity="0.14" filter="url(#soft2)"/>
   </g>
 
   <!-- Teacher desk, front left near board -->
   <g>
     <rect x="72" y="470" width="220" height="22" rx="8" fill="url(#deskTop)"/>
     <rect x="84" y="492" width="196" height="96" rx="6" fill="url(#deskFront)"/>
-    <rect x="100" y="512" width="72" height="56" rx="4" fill="#4a473f"/>
-    <rect x="190" y="512" width="72" height="56" rx="4" fill="#4a473f"/>
-    <rect x="118" y="530" width="36" height="5" rx="2.5" fill="#b6b1a6" opacity="0.7"/>
-    <rect x="208" y="530" width="36" height="5" rx="2.5" fill="#b6b1a6" opacity="0.7"/>
+    <rect x="100" y="512" width="72" height="56" rx="4" fill="#5c5468"/>
+    <rect x="190" y="512" width="72" height="56" rx="4" fill="#5c5468"/>
+    <rect x="118" y="530" width="36" height="5" rx="2.5" fill="#c4aede" opacity="0.7"/>
+    <rect x="208" y="530" width="36" height="5" rx="2.5" fill="#c4aede" opacity="0.7"/>
     <!-- a small stack of books and a mug on top -->
-    <rect x="206" y="450" width="56" height="10" rx="3" fill="#57544d"/>
-    <rect x="212" y="440" width="46" height="10" rx="3" fill="#8b877e"/>
-    <rect x="218" y="431" width="36" height="9" rx="3" fill="#b6b1a6"/>
-    <rect x="112" y="448" width="18" height="22" rx="4" fill="#efece5"/>
-    <path d="M130 454 q12 4 0 12" fill="none" stroke="#efece5" stroke-width="4"/>
+    <rect x="206" y="450" width="56" height="10" rx="3" fill="#a892c9"/>
+    <rect x="212" y="440" width="46" height="10" rx="3" fill="#b57fa3"/>
+    <rect x="218" y="431" width="36" height="9" rx="3" fill="#c4aede"/>
+    <rect x="112" y="448" width="18" height="22" rx="4" fill="#f6eefb"/>
+    <path d="M130 454 q12 4 0 12" fill="none" stroke="#f6eefb" stroke-width="4"/>
   </g>
 
   <!-- Pot plant, right foreground -->
   <g>
-    <path d="M676 700 q-6 -70 12 -116 q30 34 24 116 Z" fill="#57544d"/>
-    <path d="M700 700 q-2 -96 26 -140 q26 48 6 140 Z" fill="#8b877e"/>
-    <path d="M724 700 q10 -84 44 -104 q4 54 -18 104 Z" fill="#6c685f"/>
-    <path d="M742 700 q18 -60 50 -66 q-8 40 -28 66 Z" fill="#8b877e"/>
-    <path d="M666 700 h108 l-14 96 h-80 Z" fill="#4a473f"/>
-    <path d="M666 700 h108 l-4 22 h-100 Z" fill="#57544d"/>
-    <path d="M700 600 q-8 -70 4 -116" fill="none" stroke="#3f3d37" stroke-width="4"/>
+    <path d="M676 700 q-6 -70 12 -116 q30 34 24 116 Z" fill="#a892c9"/>
+    <path d="M700 700 q-2 -96 26 -140 q26 48 6 140 Z" fill="#b57fa3"/>
+    <path d="M724 700 q10 -84 44 -104 q4 54 -18 104 Z" fill="#8a7a9c"/>
+    <path d="M742 700 q18 -60 50 -66 q-8 40 -28 66 Z" fill="#b57fa3"/>
+    <path d="M666 700 h108 l-14 96 h-80 Z" fill="#5c5468"/>
+    <path d="M666 700 h108 l-4 22 h-100 Z" fill="#a892c9"/>
+    <path d="M700 600 q-8 -70 4 -116" fill="none" stroke="#4a3f5c" stroke-width="4"/>
   </g>
 
   <!-- Student desks: back row -->
@@ -160,24 +160,24 @@
     <g>
       <rect x="104" y="628" width="150" height="16" rx="6" fill="url(#deskTop)"/>
       <rect x="112" y="644" width="134" height="54" rx="4" fill="url(#deskFront)"/>
-      <rect x="122" y="658" width="50" height="32" rx="3" fill="#4a473f"/>
-      <rect x="186" y="658" width="50" height="32" rx="3" fill="#4a473f"/>
-      <rect x="120" y="700" width="8" height="58" fill="#3f3d37"/>
-      <rect x="230" y="700" width="8" height="58" fill="#3f3d37"/>
+      <rect x="122" y="658" width="50" height="32" rx="3" fill="#5c5468"/>
+      <rect x="186" y="658" width="50" height="32" rx="3" fill="#5c5468"/>
+      <rect x="120" y="700" width="8" height="58" fill="#4a3f5c"/>
+      <rect x="230" y="700" width="8" height="58" fill="#4a3f5c"/>
     </g>
     <g>
       <rect x="324" y="620" width="160" height="17" rx="6" fill="url(#deskTop)"/>
       <rect x="332" y="637" width="144" height="56" rx="4" fill="url(#deskFront)"/>
-      <rect x="344" y="652" width="52" height="34" rx="3" fill="#4a473f"/>
-      <rect x="412" y="652" width="52" height="34" rx="3" fill="#4a473f"/>
-      <rect x="340" y="693" width="8" height="60" fill="#3f3d37"/>
-      <rect x="460" y="693" width="8" height="60" fill="#3f3d37"/>
+      <rect x="344" y="652" width="52" height="34" rx="3" fill="#5c5468"/>
+      <rect x="412" y="652" width="52" height="34" rx="3" fill="#5c5468"/>
+      <rect x="340" y="693" width="8" height="60" fill="#4a3f5c"/>
+      <rect x="460" y="693" width="8" height="60" fill="#4a3f5c"/>
       <!-- notebook + pencil -->
-      <rect x="352" y="608" width="42" height="10" rx="2" fill="#e8e5de" opacity="0.9"/>
-      <rect x="418" y="606" width="30" height="6" rx="3" fill="#b6b1a6"/>
+      <rect x="352" y="608" width="42" height="10" rx="2" fill="#f3edf8" opacity="0.9"/>
+      <rect x="418" y="606" width="30" height="6" rx="3" fill="#c4aede"/>
     </g>
     <!-- chairs back row -->
-    <g fill="#34322d">
+    <g fill="#7b6aa3">
       <rect x="140" y="690" width="90" height="12" rx="5"/>
       <rect x="146" y="702" width="78" height="66" rx="6"/>
       <rect x="364" y="686" width="96" height="12" rx="5"/>
@@ -190,25 +190,25 @@
     <g>
       <rect x="48" y="790" width="220" height="22" rx="8" fill="url(#deskTop)"/>
       <rect x="60" y="812" width="196" height="74" rx="5" fill="url(#deskFront)"/>
-      <rect x="76" y="832" width="68" height="46" rx="4" fill="#4a473f"/>
-      <rect x="176" y="832" width="68" height="46" rx="4" fill="#4a473f"/>
-      <rect x="46" y="886" width="10" height="80" fill="#2f2d28"/>
-      <rect x="260" y="886" width="10" height="80" fill="#2f2d28"/>
-      <rect x="108" y="774" width="70" height="12" rx="2" fill="#e8e5de" opacity="0.92"/>
-      <rect x="192" y="778" width="18" height="8" rx="4" fill="#8b877e"/>
+      <rect x="76" y="832" width="68" height="46" rx="4" fill="#5c5468"/>
+      <rect x="176" y="832" width="68" height="46" rx="4" fill="#5c5468"/>
+      <rect x="46" y="886" width="10" height="80" fill="#322c3f"/>
+      <rect x="260" y="886" width="10" height="80" fill="#322c3f"/>
+      <rect x="108" y="774" width="70" height="12" rx="2" fill="#f3edf8" opacity="0.92"/>
+      <rect x="192" y="778" width="18" height="8" rx="4" fill="#b57fa3"/>
     </g>
     <g>
       <rect x="330" y="808" width="238" height="24" rx="8" fill="url(#deskTop)"/>
       <rect x="344" y="832" width="210" height="80" rx="5" fill="url(#deskFront)"/>
-      <rect x="362" y="854" width="74" height="50" rx="4" fill="#4a473f"/>
-      <rect x="462" y="854" width="74" height="50" rx="4" fill="#4a473f"/>
-      <rect x="328" y="912" width="10" height="88" fill="#2f2d28"/>
-      <rect x="560" y="912" width="10" height="88" fill="#2f2d28"/>
-      <rect x="404" y="792" width="84" height="12" rx="2" fill="#e8e5de" opacity="0.92"/>
-      <path d="M510 790 l30 -6" stroke="#8b877e" stroke-width="7" stroke-linecap="round"/>
+      <rect x="362" y="854" width="74" height="50" rx="4" fill="#5c5468"/>
+      <rect x="462" y="854" width="74" height="50" rx="4" fill="#5c5468"/>
+      <rect x="328" y="912" width="10" height="88" fill="#322c3f"/>
+      <rect x="560" y="912" width="10" height="88" fill="#322c3f"/>
+      <rect x="404" y="792" width="84" height="12" rx="2" fill="#f3edf8" opacity="0.92"/>
+      <path d="M510 790 l30 -6" stroke="#b57fa3" stroke-width="7" stroke-linecap="round"/>
     </g>
     <!-- chairs middle row -->
-    <g fill="#26241f">
+    <g fill="#322c3f">
       <rect x="96" y="868" width="120" height="14" rx="6"/>
       <rect x="104" y="882" width="104" height="86" rx="7"/>
       <rect x="404" y="894" width="128" height="14" rx="6"/>
@@ -218,7 +218,7 @@
 
   <!-- Foreground blur band to add depth -->
   <g filter="url(#soft)">
-    <rect x="-20" y="960" width="840" height="80" fill="#57544d" opacity="0.5" rx="30"/>
+    <rect x="-20" y="960" width="840" height="80" fill="#a892c9" opacity="0.5" rx="30"/>
   </g>
 
   <!-- Vignette + grain -->

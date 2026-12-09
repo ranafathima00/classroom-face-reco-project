@@ -1,11 +1,11 @@
-"""Regenerate the Classroom Attendance app icons in the warm-gray theme.
+"""Regenerate the Classroom Attendance app icons in the pastel theme.
 
 Run:
     .\\.venv\\Scripts\\python.exe make_icons.py
 
 The mark mirrors the ``CF`` brand tile used by the website header
-(``assets/theme.css`` -> ``.cf-brand-mark``): a dark warm-gray gradient with a
-cream monogram. Icons are written to ``assets/``:
+(``assets/theme.css`` -> ``.cf-brand-mark``): a lavender-to-blush pastel
+gradient with a dark plum monogram. Icons are written to ``assets/``:
 
 * ``icon-180.png`` (Apple touch icon / PWA)
 * ``icon-192.png`` (PWA manifest)
@@ -21,9 +21,9 @@ from PIL import Image, ImageDraw, ImageFont
 BASE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = BASE_DIR / "assets"
 
-BRAND_DARK = (52, 50, 45)      # #34322d
-BRAND_ACCENT = (139, 135, 126)  # #8b877e
-CREAM = (247, 245, 240)        # #f7f5f0
+BRAND_START = (168, 146, 201)  # #a892c9 lavender
+BRAND_END = (244, 198, 207)    # #f4c6cf blush
+INK = (50, 44, 63)             # #322c3f dark plum
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont:
@@ -42,9 +42,9 @@ def _diagonal_gradient(size: int) -> Image.Image:
     for y in range(size):
         for x in range(size):
             t = (x + y) / (2 * (size - 1))
-            r = round(BRAND_DARK[0] + (BRAND_ACCENT[0] - BRAND_DARK[0]) * t)
-            g = round(BRAND_DARK[1] + (BRAND_ACCENT[1] - BRAND_DARK[1]) * t)
-            b = round(BRAND_DARK[2] + (BRAND_ACCENT[2] - BRAND_DARK[2]) * t)
+            r = round(BRAND_START[0] + (BRAND_END[0] - BRAND_START[0]) * t)
+            g = round(BRAND_START[1] + (BRAND_END[1] - BRAND_START[1]) * t)
+            b = round(BRAND_START[2] + (BRAND_END[2] - BRAND_START[2]) * t)
             pixels[x, y] = (r, g, b, 255)
     return gradient
 
@@ -77,12 +77,12 @@ def render_icon(size: int) -> Image.Image:
     icon.alpha_composite(_soft_highlight(size))
     draw = ImageDraw.Draw(icon)
 
-    # Thin cream ring keeps the mark readable on light and dark taskbars.
+    # Thin plum ring keeps the mark readable on light and dark taskbars.
     ring = int(size * 0.39)
     margin = int(size * 0.055)
     draw.ellipse(
         [margin, margin, size - margin, size - margin],
-        outline=(CREAM[0], CREAM[1], CREAM[2], 40),
+        outline=(INK[0], INK[1], INK[2], 45),
         width=max(1, int(size * 0.012)),
     )
 
@@ -92,7 +92,7 @@ def render_icon(size: int) -> Image.Image:
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
     x = (size - (right - left)) / 2 - left
     y = (size - (bottom - top)) / 2 - top - int(size * 0.01)
-    draw.text((x, y), text, font=font, fill=CREAM)
+    draw.text((x, y), text, font=font, fill=INK)
 
     return icon
 

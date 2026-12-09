@@ -1,9 +1,9 @@
-"""Monochrome "Student Details" profile page components.
+"""Pastel "Student Details" profile page components.
 
-The design is a warm-gray, editorial profile card: a serif student name on the
-left, a tall grayscale portrait on the right, and small labelled facts in
-between. This module only renders HTML/CSS - the page keeps all database and
-permission logic in ``pages/13_Student_Details.py``.
+The design is a pastel lavender, editorial profile card: a serif student name on
+the left, a tall portrait on the right, and small labelled facts in between.
+This module only renders HTML/CSS - the page keeps all database and permission
+logic in ``pages/13_Student_Details.py``.
 
 The stylesheet lives in ``assets/student_details.css`` and is scoped with
 ``body:has(.cfd-root)`` so it applies to this page only.
@@ -31,7 +31,7 @@ def _css() -> str:
 
 
 def inject_details_theme() -> None:
-    """Apply the warm-gray page theme and mark the page for CSS scoping."""
+    """Apply the pastel page theme and mark the page for CSS scoping."""
     css = _css()
     if css:
         st.html(f"<style>{css}</style>")
