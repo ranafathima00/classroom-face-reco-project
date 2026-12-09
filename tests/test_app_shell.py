@@ -18,7 +18,7 @@ def test_manifest_shortcuts_open_key_pages():
 
 
 def test_service_worker_cache_is_versioned():
-    assert 'classroom-attendance-shell-v3' in pwa_app.SERVICE_WORKER
+    assert 'classroom-attendance-shell-v4' in pwa_app.SERVICE_WORKER
 
 
 def test_launcher_uses_localhost_for_fingerprint_login():

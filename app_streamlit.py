@@ -22,6 +22,7 @@ Two camera sources are supported:
 import hashlib
 import sqlite3
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -54,7 +55,7 @@ from ui_theme import (
 
 st.set_page_config(
     page_title="Classroom Face Attendance - Registration",
-    page_icon=":camera:",
+    page_icon=str(Path(__file__).resolve().parent / "assets" / "app.png"),
     layout="wide",
 )
 

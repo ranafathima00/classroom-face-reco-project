@@ -108,7 +108,7 @@ SERVICE_WORKER = """\
  * server briefly restarts. Streamlit's own requests are network-first, so the
  * UI never shows stale data.
  */
-const CACHE_NAME = "classroom-attendance-shell-v3";
+const CACHE_NAME = "classroom-attendance-shell-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -148,6 +148,7 @@ PWA_HEAD = """\
     <meta name="apple-mobile-web-app-title" content="{short}" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
