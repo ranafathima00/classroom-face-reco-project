@@ -801,3 +801,148 @@ def test_student_details_name_and_photo_escaping():
     assert "<b>" not in escaped
     assert "&lt;b&gt;" in escaped
     assert "&quot;" in escaped
+
+
+# ---------------------------------------------------------------------------
+# Sleep and body-movement detection (OpenCV-only attention monitoring).
+# ---------------------------------------------------------------------------
+def test_attention_sleep_needs_closed_eyes_and_stillness():
+    from datetime import datetime, timedelta
+
+    from attention import AttentionMonitor
+
+    start = datetime(2026, 7, 1, 9, 0, 0)
+    monitor = AttentionMonitor(
+        sleep_seconds=10, low_movement_seconds=60, movement_threshold=3.0
+    )
+
+    # One still, eyes-closed frame is only the beginning of the timer.
+    assert monitor.update("T001", False, 0.4, start) == []
+
+    # A blink that ends before the threshold must not alert.
+    assert monitor.update("T001", True, 8.0, start + timedelta(seconds=3)) == []
+    assert monitor.update("T001", False, 0.4, start + timedelta(seconds=4)) == []
+
+    events = monitor.update(
+        "T001", False, 0.4, start + timedelta(seconds=14)
+    )
+    assert [event["type"] for event in events] == ["SLEEP"]
+    assert events[0]["seconds"] >= 10
+
+    # The same sleep is not repeated on every frame.
+    assert monitor.update(
+        "T001", False, 0.4, start + timedelta(seconds=16)
+    ) == []
+
+    # Opening the eyes clears the alert so a later doze can alert again.
+    events = monitor.update(
+        "T001", True, 9.0, start + timedelta(seconds=18)
+    )
+    assert [event["type"] for event in events] == ["AWAKE"]
+
+    rows = {row["Roll No"]: row for row in monitor.status_rows()}
+    assert rows["T001"]["Status"] == "Active"
+
+
+def test_attention_low_movement_alert_and_recovery():
+    from datetime import datetime, timedelta
+
+    from attention import AttentionMonitor
+
+    start = datetime(2026, 7, 1, 9, 0, 0)
+    monitor = AttentionMonitor(
+        sleep_seconds=999, low_movement_seconds=30, movement_threshold=3.0
+    )
+
+    monitor.update("T002", True, 0.2, start)
+    events = monitor.update("T002", True, 0.2, start + timedelta(seconds=30))
+    assert [event["type"] for event in events] == ["LOW_MOVEMENT"]
+
+    assert monitor.update(
+        "T002", True, 0.2, start + timedelta(seconds=32)
+    ) == []
+
+    events = monitor.update(
+        "T002", True, 12.0, start + timedelta(seconds=34)
+    )
+    assert [event["type"] for event in events] == ["MOVING"]
+
+    # Movement restarts the still timer from this frame.
+    monitor.update("T002", True, 0.2, start + timedelta(seconds=40))
+    assert monitor.update(
+        "T002", True, 0.2, start + timedelta(seconds=69)
+    ) == []
+
+
+def test_attention_forget_unseen_and_safe_vision_helpers():
+    import numpy as np
+
+    from attention import AttentionMonitor, face_crop, movement_score
+
+    monitor = AttentionMonitor()
+    monitor.update("T003", False, 0.1)
+    monitor.forget_unseen(set())
+    assert monitor.status_rows() == []
+    assert monitor.states == {}
+
+    # Missing/empty crops must never crash a live scan.
+    assert face_crop(None, (0, 0, 10, 10)).size == 0
+    empty = np.empty((0, 0, 3), dtype=np.uint8)
+    assert movement_score(None, empty) == 0.0
+
+
+def test_attention_notifications_are_stored_and_throttled():
+    _student("T940", "Sleepy Kid")
+    session_id = db.create_session(
+        "Attention",
+        "TEST-CLASS",
+        "2026-07-01 09:00:00",
+        "2026-07-01 10:00:00",
+        5,
+    )
+    db.mark_seen(
+        session_id,
+        "T940",
+        "2026-07-01 09:01:00",
+        5,
+        "2026-07-01 09:00:00",
+    )
+
+    first = db.log_attention_event(
+        session_id, "T940", "SLEEP", "T940 closed eyes", throttle_seconds=300
+    )
+    second = db.log_attention_event(
+        session_id, "T940", "SLEEP", "T940 closed eyes", throttle_seconds=300
+    )
+    assert first is True
+    assert second is False
+
+    # A different alert type is allowed through.
+    assert db.log_attention_event(
+        session_id, "T940", "LOW_MOVEMENT", "T940 barely moved"
+    )
+
+    events = [
+        row["event_type"]
+        for row in db.list_notifications(audience="teacher", limit=50)
+    ]
+    assert "SLEEP" in events
+    assert "LOW_MOVEMENT" in events
+
+    # Unknown roll numbers are ignored rather than creating orphan rows.
+    assert db.log_attention_event(
+        session_id, "NO-SUCH-ROLL", "SLEEP", "nobody"
+    ) is False
+
+
+def test_phase6_page_runs_automatic_monitoring():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    page = (root / "pages" / "4_Phase6_ExitAlerts.py").read_text(encoding="utf-8")
+    assert "st.fragment(run_every=2)" in page
+    assert "automatic_monitor(" in page
+    assert "AttentionMonitor" in page
+    assert "log_attention_event" in page
+    assert "sleep detection" in page.lower() or "sleep" in page.lower()
+    assert "Start monitored attendance scan" not in page

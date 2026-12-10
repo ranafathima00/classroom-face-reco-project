@@ -20,6 +20,8 @@ What the system does end to end:
   ends the session by itself at the end time.
 - **Live recognition and exit tracking** - multi-face recognition, unknown-face
   alerts, exit/return detection and automatic Left Early marking.
+- **Automatic attention monitoring** - Phase 6 scans by itself and raises
+  exit, sleep and low body-movement alerts in the page and on the dashboard.
 - **Reporting** - teacher dashboard, analytics, lecture summaries and CSV,
   Excel and PDF exports.
 - **Trust features** - password, fingerprint and staff-face login, optional
@@ -47,6 +49,7 @@ CLASSRFACE RECOproject/
 ├─ main.py                     # desktop entry point (Tkinter)
 ├─ launcher.py                 # Python source for the EXE launcher (app-window mode)
 ├─ auto_attendance.py          # timed automatic attendance helpers
+├─ attention.py                # sleep and body-movement detection helpers
 ├─ ui_theme.py                 # HTML/CSS components and inline SVG icon set
 ├─ ui_student_details.py       # pastel Student Details profile card
 ├─ assets/
@@ -504,13 +507,50 @@ How it works:
 
 `EARLY_EXIT_EXTRA_MINUTES` is in `config.py`.
 
-> Limitation: this can only detect an exit while a scan is running. If the scan
-> is stopped before the student leaves, no alert exists and the student stays
-> Present. Run Phase 6 during the class for reliable detection.
+> Limitation: this can only detect an exit while Phase 6 is open and monitoring.
+> If monitoring is stopped before the student leaves, no alert exists and the
+> student stays Present. Run Phase 6 during the class for reliable detection.
 
 ---
 
-## 5e. Dashboard, analytics, login and PDF
+## 5e. Automatic exit, sleep and body movement monitoring
+
+**Phase 6 now monitors by itself.** Opening the page starts a two-second
+fragment (the same pattern as automatic attendance), so the teacher no longer
+has to press a "start scan" button. The camera can be changed from the page,
+and **Run automatic monitoring** switches the loop off without ending the
+session.
+
+Each scan does all of the following:
+
+1. Recognises every face and marks Present/Late on first sight.
+2. Runs the normal exit rules: an alert after `missing_alert_minutes`, a return
+   event when the student appears again, and automatic **Left Early** after
+   `missing_alert_minutes + EARLY_EXIT_EXTRA_MINUTES`.
+3. Measures **sleep**: a Haar eye cascade checks the upper half of each
+   recognised face. When the eyes are not found *and* the face stays almost
+   still for `SLEEP_ALERT_SECONDS` (default 10), a `SLEEP` alert is shown and
+   stored for the teacher. A normal blink is far shorter and does not alert.
+4. Measures **body movement** with frame differencing: the mean pixel change
+   between two consecutive face crops. When it stays below
+   `MOVEMENT_ACTIVE_THRESHOLD` for `LOW_MOVEMENT_ALERT_SECONDS` (default 60),
+   a `LOW_MOVEMENT` warning is raised.
+5. Draws the attention status under each face and shows a live attention table
+   with eye state, movement score, timers and status.
+
+Sleep/movement alerts are throttled per student by
+`ATTENTION_NOTIFICATION_THROTTLE_SECONDS` (default 300) so a two-second loop
+cannot flood the Notifications page. All five values are in `config.py` and can
+be overridden with environment variables. Only OpenCV and NumPy are used; no
+extra packages are needed. No attention images are stored.
+
+Starting a break clears the attention timers and pauses exit/attention alerts
+while recognition marking continues. A camera error stops the loop with a
+camera-error notification, and no student is marked missing.
+
+---
+
+## 5f. Dashboard, analytics, login and PDF
 
 New pages in the sidebar:
 
@@ -545,7 +585,7 @@ error. Open the Teacher Dashboard to read and clear them.
 
 ---
 
-## 5f. Phases 7-12: security, privacy, notifications and final preparation
+## 5g. Phases 7-12: security, privacy, notifications and final preparation
 
 These phases are implemented and tested on the SQLite backend.
 
@@ -639,7 +679,7 @@ smoke-tests all 15 pages.
 
 ---
 
-## 5g. Student dashboard and face login
+## 5h. Student dashboard and face login
 
 ### Student dashboard (`pages/11_Student_Dashboard.py`)
 
@@ -682,7 +722,7 @@ optional; password login always works as a fallback.
 
 ---
 
-## 5h. Advanced security, privacy and AI features
+## 5i. Advanced security, privacy and AI features
 
 Most of these features are built on top of the existing pages so the demo flow
 stays the same. CO2 monitoring adds one new page. Each row below says where to
@@ -847,9 +887,13 @@ see it.
   without a GPU.
 - Face images are personal data. They are encrypted at rest, ignored by Git, and
   deleted when consent is withdrawn.
-- Exit alerts, Left Early detection and automatic self-end only run while a
-  monitored attendance tab is open; there is no background service in the
-  browser version.
+- Exit alerts, sleep/movement detection, Left Early detection and automatic
+  self-end only run while a monitored attendance tab is open; there is no
+  background service in the browser version.
+- Sleep detection uses an OpenCV eye cascade. It works best with a clear,
+  front-facing face; heavy masks, very dark rooms or extreme angles can make the
+  eyes hard to detect. The alert only fires when the face is also still, which
+  keeps normal blinks and head turns from raising false alerts.
 - The Fernet key is stored on the same laptop. It protects copied photo files,
   not a fully compromised Windows account; use disk encryption and protect
   backups.
@@ -871,6 +915,9 @@ see it.
 | Present and absent lists | Phase 7 report tabs |
 | Attendance history | Phase 7 + Analytics |
 | Exit time recording | Phase 6 exit alert + Phase 7 report |
+| Automatic exit alerts | Phase 6 (two-second self-running monitor) |
+| Sleep detection | Phase 6 + `attention.py` (eye cascade + stillness) |
+| Body-movement detection | Phase 6 + `attention.py` (frame differencing) |
 | Left Early detection | Phase 6 + Phase 7 (auto + manual) |
 | Return detection | Phase 6 |
 | Late arrival detection | Phase 4 / Phase 6 |

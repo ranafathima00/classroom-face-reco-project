@@ -2416,6 +2416,59 @@ def push_notification(
         )
 
 
+def log_attention_event(
+    session_id: int,
+    roll_number: str,
+    event_type: str,
+    message: str,
+    throttle_seconds: int = 300,
+) -> bool:
+    """Store a sleep/low-movement alert for the teacher.
+
+    The free-form ``notifications`` table is used because
+    ``attendance_events.event_type`` has a fixed CHECK constraint for
+    attendance state changes only. Returns False when the same alert for the
+    same student was recorded recently, so a two-second camera loop cannot
+    flood the dashboard.
+    """
+    now_dt = datetime.now()
+    with db_connection() as conn:
+        student = conn.execute(
+            "SELECT id FROM students WHERE roll_number = ?", (roll_number,)
+        ).fetchone()
+        if student is None:
+            return False
+
+        last = conn.execute(
+            """
+            SELECT created_at FROM notifications
+            WHERE session_id = ? AND student_id = ? AND event_type = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (session_id, student["id"], event_type),
+        ).fetchone()
+        if last is not None:
+            try:
+                age = (
+                    now_dt
+                    - datetime.strptime(last["created_at"], "%Y-%m-%d %H:%M:%S")
+                ).total_seconds()
+                if age < throttle_seconds:
+                    return False
+            except (TypeError, ValueError):
+                pass
+
+        _push(
+            conn,
+            session_id,
+            event_type,
+            message,
+            audience="teacher",
+            student_id=student["id"],
+        )
+    return True
+
+
 def push_parent_notification(
     student_id: int,
     session_id,

@@ -90,6 +90,23 @@ LBPH_MARGIN = 15.0
 # extra minutes old, they are marked Left Early (class end does it too).
 EARLY_EXIT_EXTRA_MINUTES = 2
 
+# Sleep and body-movement monitoring (OpenCV only, no extra packages).
+# Sleep is raised when a recognised student's eyes are not found AND their
+# face barely moves for this many seconds. Normal blinking is far shorter.
+SLEEP_ALERT_SECONDS = int(os.environ.get("SLEEP_ALERT_SECONDS", "10"))
+# Low body movement is raised when the face stays almost still this long.
+LOW_MOVEMENT_ALERT_SECONDS = int(os.environ.get("LOW_MOVEMENT_ALERT_SECONDS", "60"))
+# Mean pixel difference between two face crops (0-255 scale) above this value
+# counts as movement. Raise it if a shaky camera causes false "awake" results.
+MOVEMENT_ACTIVE_THRESHOLD = float(
+    os.environ.get("MOVEMENT_ACTIVE_THRESHOLD", "3.0")
+)
+# Do not repeat the same sleep/movement notification for a student more often
+# than this. The live alert still appears in the page immediately.
+ATTENTION_NOTIFICATION_THROTTLE_SECONDS = int(
+    os.environ.get("ATTENTION_NOTIFICATION_THROTTLE_SECONDS", "300")
+)
+
 
 # ---------------------------------------------------------------------------
 # Webcam / registration defaults
