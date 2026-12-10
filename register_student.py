@@ -7,7 +7,7 @@ Beginner-friendly flow:
 4. Click 'Save student'.
 
 The images are saved in data/faces/<roll_number>/ and their paths are stored
-in SQLite. No recognition happens yet - that is Phase 2.
+in SQLite. Recognition is handled by recognition.py and builds automatically.
 """
 
 import sqlite3

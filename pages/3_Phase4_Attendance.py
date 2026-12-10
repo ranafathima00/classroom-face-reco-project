@@ -34,7 +34,7 @@ from database import (
     sync_offline_queue,
 )
 from face_capture import FaceCapture, configured_camera_indices, probe_cameras
-from recognition import RecognitionError, draw_results, model_status, recognize_frame
+from recognition import RecognitionError, draw_results, ensure_model, recognize_frame
 
 
 def pil_to_bgr(uploaded_file):
@@ -120,11 +120,11 @@ def automatic_scan(cam_index: int) -> None:
     if summary["unknown"]:
         st.warning(f"{summary['unknown']} unknown face(s) logged for review.")
 
-ready, status = model_status()
+ready, status = ensure_model()
 if ready:
     st.success(status)
 else:
-    st.warning(status + " Build the model in Phase 2 before recognition.")
+    st.warning(status)
 
 active = get_active_session()
 active = dict(active) if active else None

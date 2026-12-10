@@ -140,7 +140,7 @@ deleted, so the old demo is exactly as you left it.
 The MySQL database starts empty. Two options:
 
 1. **Simplest:** re-register the students (photos are in `data/faces/`, but the
-   database rows are not). Then rebuild the model in Phase 2.
+   database rows are not). The recognition model rebuilds automatically.
 2. **Copy rows:** with SQLite as the source, write a one-off Python script that
    reads `students`, `class_sessions`, `attendance`, `attendance_events`,
    `users` and inserts the same rows into MySQL. Keep the same IDs, then reset

@@ -15,7 +15,7 @@ from database import (
     list_users,
     update_student,
 )
-from recognition import model_status
+from recognition import ensure_model, model_status, reset_model
 
 
 user = require_login(roles=["admin", "teacher"])
@@ -78,11 +78,13 @@ else:
     if st.button("Delete selected student", type="primary", disabled=not confirm):
         try:
             report = delete_student(options[choice])
+            reset_model()
+            ensure_model(force=True)
             st.success(
                 f"Deleted {report['name']} ({report['roll_number']}). "
-                f"Removed files: {report['deleted_files']}, missing files: {report['missing_files']}."
+                f"Removed files: {report['deleted_files']}, missing files: {report['missing_files']}. "
+                "The recognition model was rebuilt without them."
             )
-            st.warning("If you had a trained model, rebuild it from the Phase 2 page.")
             st.rerun()
         except Exception as exc:
             st.error(str(exc))

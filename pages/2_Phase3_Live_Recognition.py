@@ -16,7 +16,7 @@ from PIL import Image
 from auth import require_login
 from database import log_recognition_results, log_unknown_face, push_notification
 from face_capture import FaceCapture, configured_camera_indices, probe_cameras
-from recognition import RecognitionError, draw_results, model_status, recognize_frame
+from recognition import RecognitionError, draw_results, ensure_model, recognize_frame
 
 
 def pil_to_bgr(uploaded_file):
@@ -29,12 +29,15 @@ user = require_login(roles=["admin", "teacher"])
 st.title("Phase 3 - Live Multi-Face Recognition")
 st.caption("Recognizes several students at once. Known = green, Unknown = red.")
 
-ready, status = model_status()
+ready, status = ensure_model()
 if ready:
     st.success(status)
 else:
-    st.error(status)
-    st.info("Go to Phase2 Recognition and click 'Build / refresh recognition model' first.")
+    st.warning(status)
+    st.info(
+        "Register at least one student on the home page, then reopen this page. "
+        "The recognition model builds automatically."
+    )
     st.stop()
 
 mode = st.radio(

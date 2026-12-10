@@ -58,7 +58,7 @@ Save PNG files in `docs/screenshots/`. A dark or clean browser theme looks best.
 |---|---|---|
 | `01_login.png` | `/` (logged out) | Password login, Face login and Fingerprint login tabs, first-run hint |
 | `02_registration.png` | `/` | Student details, consent checkbox, guardian fields, captured photos |
-| `03_recognition_model.png` | `/Phase2_Recognition` | Build model result and accuracy |
+| `03_recognition_model.png` | `/Phase3_Live_Recognition` | Automatic model status and live recognition result |
 | `04_live_recognition.png` | `/Phase3_Live_Recognition` | Two faces with names/boxes, unknown face alert |
 | `05_attendance.png` | `/Phase4_Attendance` | Present / Late / Absent table |
 | `06_exit_alerts.png` | `/Phase6_ExitAlerts` | Exit alert, return, permitted exit, left early |

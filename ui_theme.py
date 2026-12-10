@@ -418,6 +418,176 @@ def stat_cards(
     )
 
 
+def _trend_points(
+    values: Sequence[float],
+    width: float,
+    height: float,
+    left: float,
+    right: float,
+    top: float,
+    bottom: float,
+) -> list[tuple[float, float]]:
+    """Map 0-100 percentages to evenly spaced chart coordinates."""
+    count = len(values)
+    if not count:
+        return []
+    span = width - left - right
+    plot = height - top - bottom
+    if count == 1:
+        xs = [left + span / 2]
+    else:
+        xs = [left + index * span / (count - 1) for index in range(count)]
+    points = []
+    for x, value in zip(xs, values):
+        clamped = max(0.0, min(100.0, float(value)))
+        points.append((x, top + (1 - clamped / 100.0) * plot))
+    return points
+
+
+def _smooth_path(
+    points: Sequence[tuple[float, float]],
+    min_y: float | None = None,
+    max_y: float | None = None,
+) -> str:
+    """Build a Catmull-Rom style cubic path through the points.
+
+    Optional ``min_y``/``max_y`` clamp the control handles so the curve never
+    dips outside the plot area.
+    """
+    if not points:
+        return ""
+    if len(points) == 1:
+        x, y = points[0]
+        return f"M{x:.1f},{y:.1f}"
+
+    def clamp_y(value: float) -> float:
+        if min_y is not None:
+            value = max(min_y, value)
+        if max_y is not None:
+            value = min(max_y, value)
+        return value
+
+    parts = [f"M{points[0][0]:.1f},{points[0][1]:.1f}"]
+    for index in range(len(points) - 1):
+        p0 = points[index - 1] if index > 0 else points[index]
+        p1 = points[index]
+        p2 = points[index + 1]
+        p3 = points[index + 2] if index + 2 < len(points) else p2
+        c1x = p1[0] + (p2[0] - p0[0]) / 6
+        c1y = clamp_y(p1[1] + (p2[1] - p0[1]) / 6)
+        c2x = p2[0] - (p3[0] - p1[0]) / 6
+        c2y = clamp_y(p2[1] - (p3[1] - p1[1]) / 6)
+        parts.append(
+            f"C{c1x:.1f},{c1y:.1f} {c2x:.1f},{c2y:.1f} {p2[0]:.1f},{p2[1]:.1f}"
+        )
+    return " ".join(parts)
+
+
+def trend_card(
+    title: str,
+    value: str,
+    caption: str = "",
+    series: Sequence[float] = (),
+    labels: Sequence[str] = (),
+    metrics: Sequence[tuple[str, str]] = (),
+    note: str = "",
+) -> None:
+    """Render a wide card with a smooth trend line and a metric row.
+
+    ``series`` holds percentages on a fixed 0-100 scale. With no series the
+    card still renders a dashed placeholder, so the layout reads as a chart
+    before the first class session. ``metrics`` is ``(label, value)`` pairs.
+    """
+    width, height = 700.0, 200.0
+    left, right, top, bottom = 14.0, 14.0, 16.0, 30.0
+    plot_bottom = height - bottom
+    points = _trend_points(series, width, height, left, right, top, bottom)
+
+    grid = []
+    for pct in (0, 25, 50, 75, 100):
+        y = top + (1 - pct / 100.0) * (plot_bottom - top)
+        grid.append(
+            f'<line class="cf-graph-grid" x1="{left:.1f}" y1="{y:.1f}" '
+            f'x2="{width - right:.1f}" y2="{y:.1f}"/>'
+        )
+
+    if points:
+        line_path = _smooth_path(points, min_y=top, max_y=plot_bottom)
+        area_path = (
+            f"{line_path} L{points[-1][0]:.1f},{plot_bottom:.1f} "
+            f"L{points[0][0]:.1f},{plot_bottom:.1f} Z"
+        )
+        area_html = f'<path class="cf-graph-area" d="{area_path}"/>'
+        line_html = f'<path class="cf-graph-line" d="{line_path}"/>'
+        dots_html = "".join(
+            f'<circle class="cf-graph-dot" cx="{x:.1f}" cy="{y:.1f}" r="4"/>'
+            for x, y in points
+        )
+    else:
+        mid = top + (1 - 0.5) * (plot_bottom - top)
+        area_html = ""
+        line_html = (
+            f'<path class="cf-graph-line empty" '
+            f'd="M{left:.1f},{mid:.1f} L{width - right:.1f},{mid:.1f}"/>'
+        )
+        dots_html = ""
+
+    x_labels = []
+    if labels and points:
+        step = max(1, len(points) // 7)
+        for index, (x, _) in enumerate(points):
+            if index % step and index != len(points) - 1:
+                continue
+            text = escape(str(labels[index]))
+            x_labels.append(
+                f'<text class="cf-graph-x" x="{x:.1f}" y="{height - 8:.1f}" '
+                f'text-anchor="middle">{text}</text>'
+            )
+
+    metric_html = "".join(
+        f'<li><span class="v">{escape(str(metric_value))}</span>'
+        f'<span class="k">{escape(str(metric_label))}</span></li>'
+        for metric_label, metric_value in metrics
+    )
+    note_html = f'<p class="cf-graph-note">{escape(note)}</p>' if note else ""
+
+    st.markdown(
+        f"""
+        <section class="cf-graph">
+            <div class="cf-graph-head">
+                <div>
+                    <div class="cf-graph-kicker">{escape(title)}</div>
+                    <div class="cf-graph-value">{escape(value)}</div>
+                    <p class="cf-graph-caption">{escape(caption)}</p>
+                </div>
+                <span class="cf-graph-badge">
+                    <span class="cf-graph-pulse"></span>Live data
+                </span>
+            </div>
+            <div class="cf-graph-plot">
+                <svg viewBox="0 0 700 200" role="img"
+                     aria-label="Attendance trend across recent sessions">
+                    <defs>
+                        <linearGradient id="cfGraphFill" x1="0" y1="0"
+                                        x2="0" y2="1">
+                            <stop class="cf-graph-fill-top" offset="0%"/>
+                            <stop class="cf-graph-fill-bottom" offset="100%"/>
+                        </linearGradient>
+                    </defs>
+                    {''.join(grid)}
+                    {area_html}
+                    {line_html}
+                    {dots_html}
+                    {''.join(x_labels)}
+                </svg>
+            </div>
+            {note_html}<ul class="cf-graph-metrics">{metric_html}</ul>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def feature_cards(
     title: str,
     subtitle: str,

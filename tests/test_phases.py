@@ -573,6 +573,8 @@ def test_front_page_theme_assets():
     assert ".cf-hero" in css
     assert ".cf-orb" in css
     assert ".cf-stat" in css
+    assert ".cf-graph" in css
+    assert ".cf-graph-metrics" in css
     assert ".cf-card" in css
     assert "stSidebarNavLink" in css
     assert "App-wide components" in css
@@ -636,6 +638,7 @@ def test_ui_theme_escapes_values():
     assert callable(ui_theme.workflow)
     assert callable(ui_theme.callout)
     assert callable(ui_theme.site_footer)
+    assert callable(ui_theme.trend_card)
 
     # Links and section anchors are escaped before they reach the page.
     links = ui_theme._action_links([("Register", "#registration")])
@@ -645,6 +648,112 @@ def test_ui_theme_escapes_values():
     header = ui_theme._section_header("Workflow", eyebrow="Steps", anchor="workflow")
     assert 'id="workflow"' in header
     assert "cf-kicker" in header
+
+
+def test_trend_card_builds_a_smooth_chart(monkeypatch):
+    import ui_theme
+
+    points = ui_theme._trend_points([0, 50, 100], 700, 200, 14, 14, 16, 30)
+    assert len(points) == 3
+    assert points[0][1] == 170.0
+    assert round(points[1][1]) == 93
+    assert points[2][1] == 16.0
+    assert ui_theme._trend_points([], 700, 200, 14, 14, 16, 30) == []
+
+    path = ui_theme._smooth_path(points)
+    assert path.startswith("M")
+    assert path.count("C") == 2
+    assert ui_theme._smooth_path([(10.0, 20.0)]) == "M10.0,20.0"
+
+    # Handles are clamped so a flat-then-rising line never dips below the axis.
+    flat = ui_theme._trend_points([0, 0, 100], 700, 200, 14, 14, 16, 30)
+    clamped = ui_theme._smooth_path(flat, min_y=16, max_y=170)
+    assert "195.7" not in clamped
+    assert clamped.count("C") == 2
+
+    captured = {}
+
+    def fake_markdown(body, **kwargs):
+        captured["body"] = body
+        captured["kwargs"] = kwargs
+
+    monkeypatch.setattr(ui_theme.st, "markdown", fake_markdown)
+    ui_theme.trend_card(
+        title="Pulse <x>",
+        value="92%",
+        series=[40, 60, 80],
+        labels=["Mon", "Tue", "Wed"],
+        metrics=[("Present", "12")],
+        note="<b>note</b>",
+    )
+    body = captured["body"]
+    assert "cf-graph" in body
+    assert "cf-graph-line" in body
+    assert "Pulse &lt;x&gt;" in body
+    assert "<b>note</b>" not in body
+    assert captured["kwargs"].get("unsafe_allow_html") is True
+
+
+def test_ensure_model_builds_automatically_and_reuses(monkeypatch, tmp_path):
+    import json
+
+    import recognition
+
+    calls = {"count": 0}
+
+    def fake_train():
+        calls["count"] += 1
+        recognition.MODEL_PATH.write_text("model", encoding="utf-8")
+        recognition.LABELS_PATH.write_text(
+            json.dumps({"labels": {"1": {}}, "signature": "sig"}),
+            encoding="utf-8",
+        )
+        return {
+            "trained_images": 4,
+            "photos": 1,
+            "students": 1,
+            "missing": [],
+        }
+
+    monkeypatch.setattr(recognition, "MODEL_PATH", tmp_path / "model.yml")
+    monkeypatch.setattr(recognition, "LABELS_PATH", tmp_path / "labels.json")
+    monkeypatch.setattr(recognition, "ensure_lbph_available", lambda: None)
+    monkeypatch.setattr(recognition, "train_model", fake_train)
+    monkeypatch.setattr(recognition, "_face_signature", lambda: "sig")
+
+    ready, message = recognition.ensure_model()
+    assert ready is True
+    assert calls["count"] == 1
+    assert "built" in message
+
+    # A current model is reused instead of retraining on every page load.
+    ready, message = recognition.ensure_model()
+    assert ready is True
+    assert calls["count"] == 1
+    assert "ready" in message.lower()
+
+    # New or changed face photos trigger a rebuild.
+    monkeypatch.setattr(recognition, "_face_signature", lambda: "sig2")
+    ready, _ = recognition.ensure_model()
+    assert ready is True
+    assert calls["count"] == 2
+
+
+def test_phase2_page_removed_and_recognition_pages_auto_build():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / "pages" / "1_Phase2_Recognition.py").exists()
+
+    for name in (
+        "2_Phase3_Live_Recognition.py",
+        "3_Phase4_Attendance.py",
+        "4_Phase6_ExitAlerts.py",
+    ):
+        page = (root / "pages" / name).read_text(encoding="utf-8")
+        assert "ensure_model" in page, f"{name} should build the model automatically"
+        assert "Phase2" not in page
+        assert "Phase 2" not in page
 
 
 # ---------------------------------------------------------------------------

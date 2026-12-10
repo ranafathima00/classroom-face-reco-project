@@ -1,8 +1,12 @@
-"""Phase 2 recognition engine.
+"""Local face recognition engine (OpenCV LBPH).
 
 face_recognition could not be installed here because dlib has no wheel for
 Python 3.13 on Windows and needs Visual C++ to build. So this project uses the
 OpenCV LBPH fallback, which works on a normal CPU laptop.
+
+The model is built automatically. `ensure_model()` trains it when the stored
+model is missing or out of date, so recognition pages no longer need a separate
+"build model" step.
 
 LBPH notes for beginners:
 - It learns from the 5-10 crops saved during registration.
@@ -10,6 +14,7 @@ LBPH notes for beginners:
 - Anything above config.LBPH_CONFIDENCE_MAX is shown as "Unknown".
 """
 
+import hashlib
 import json
 from datetime import datetime
 
@@ -79,13 +84,91 @@ def _augment(gray: np.ndarray):
 
 def model_status() -> tuple[bool, str]:
     if not MODEL_PATH.exists() or not LABELS_PATH.exists():
-        return False, "Model not trained yet. Click 'Build / refresh model'."
+        return False, (
+            "Model not built yet. It is created automatically when you open a "
+            "recognition page after registering students."
+        )
     try:
         meta = json.loads(LABELS_PATH.read_text(encoding="utf-8"))
         count = len(meta.get("labels", {}))
         return True, f"Model ready with {count} recognised student(s)."
     except Exception:
-        return False, "Model files are damaged. Please rebuild."
+        return False, "Model files are damaged. They will be rebuilt automatically."
+
+
+def _face_signature() -> str:
+    """Fingerprint the registered face files so the model can detect changes."""
+    with db_connection() as conn:
+        rows = conn.execute(
+            "SELECT id, file_path FROM face_images ORDER BY id"
+        ).fetchall()
+
+    digest = hashlib.sha256()
+    for row in rows:
+        path = absolute_from_relative(row["file_path"])
+        digest.update(str(row["id"]).encode("utf-8"))
+        digest.update(str(row["file_path"]).encode("utf-8"))
+        try:
+            stat = path.stat()
+        except OSError:
+            digest.update(b"missing")
+        else:
+            digest.update(str(stat.st_size).encode("utf-8"))
+            digest.update(str(stat.st_mtime_ns).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _face_image_count() -> int:
+    with db_connection() as conn:
+        row = conn.execute("SELECT COUNT(*) AS total FROM face_images").fetchone()
+    return int(row["total"]) if row is not None else 0
+
+
+def reset_model() -> None:
+    """Remove the stored model so deleted biometrics are never recognised."""
+    for path in (MODEL_PATH, LABELS_PATH):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+    _MODEL_CACHE.update({"mtime": None, "model": None, "meta": None})
+    _STUDENT_MODELS.update({"mtime": None, "models": None})
+
+
+def ensure_model(force: bool = False) -> tuple[bool, str]:
+    """Build the model when it is missing or the registered photos changed.
+
+    Returns ``(ready, message)``. This is safe to call on every recognition
+    page load: an up-to-date model is reused without retraining.
+    """
+    try:
+        ensure_lbph_available()
+    except RecognitionError as exc:
+        return False, str(exc)
+
+    if not force and MODEL_PATH.exists() and LABELS_PATH.exists():
+        try:
+            meta = json.loads(LABELS_PATH.read_text(encoding="utf-8"))
+            if meta.get("signature") and meta["signature"] == _face_signature():
+                count = len(meta.get("labels", {}))
+                return True, f"Model ready with {count} recognised student(s)."
+        except Exception:
+            pass
+
+    try:
+        report = train_model()
+    except RecognitionError as exc:
+        if _face_image_count() == 0:
+            reset_model()
+        return False, str(exc)
+    except Exception as exc:
+        return False, f"Could not build the recognition model: {exc}"
+
+    return True, (
+        f"Recognition model built from {report['photos']} photo(s) for "
+        f"{report['students']} student(s)."
+    )
+
 
 
 def train_model() -> dict:
@@ -161,6 +244,7 @@ def train_model() -> dict:
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "threshold": LBPH_CONFIDENCE_MAX,
         "labels": labels_meta,
+        "signature": _face_signature(),
     }
     LABELS_PATH.write_text(
         json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -182,7 +266,10 @@ def _load_model_and_meta():
     ensure_lbph_available()
 
     if not MODEL_PATH.exists() or not LABELS_PATH.exists():
-        raise RecognitionError("Model not trained yet. Click 'Build / refresh model'.")
+        raise RecognitionError(
+            "Model not built yet. Register students and open a recognition "
+            "page; the model builds automatically."
+        )
 
     mtime = (MODEL_PATH.stat().st_mtime_ns, LABELS_PATH.stat().st_mtime_ns)
     if _MODEL_CACHE["mtime"] == mtime and _MODEL_CACHE["model"] is not None:

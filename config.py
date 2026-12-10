@@ -58,7 +58,7 @@ MYSQL_CONFIG = {
     "database": os.environ.get("MYSQL_DATABASE", "classroom_attendance"),
 }
 
-# Phase 2 recognition files (generated automatically)
+# Recognition model files (generated automatically)
 MODEL_PATH = DATA_DIR / "lbph_model.yml"
 LABELS_PATH = DATA_DIR / "lbph_labels.json"
 

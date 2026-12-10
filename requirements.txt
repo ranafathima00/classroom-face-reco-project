@@ -19,7 +19,7 @@ cbor2>=5,<6
 # MySQL backend (optional; SQLite is the tested default)
 PyMySQL>=1.1,<2
 
-# face-recognition was tried in Phase 2 but dlib could not build on this
+# face-recognition was evaluated but dlib could not build on this
 # Python 3.13 Windows setup (needs Visual C++). We use OpenCV LBPH instead.
 # PyInstaller is only needed to rebuild ClassroomAttendanceLauncher.exe.
 pyinstaller>=6.0,<7

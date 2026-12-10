@@ -35,7 +35,7 @@ from database import (
     start_break,
 )
 from face_capture import FaceCapture
-from recognition import RecognitionError, draw_results, model_status, recognize_frame
+from recognition import RecognitionError, draw_results, ensure_model, recognize_frame
 
 
 def now_str() -> str:
@@ -57,7 +57,7 @@ require_login(roles=["admin", "teacher"])
 st.title("Phase 6 - Attendance + Exit Alerts")
 st.caption("Marks attendance and alerts when a present student goes missing.")
 
-ready, status = model_status()
+ready, status = ensure_model()
 if ready:
     st.success(status)
 else:

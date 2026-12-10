@@ -39,8 +39,17 @@ from config import (
     MIN_PHOTOS,
     normalise_roll_number,
 )
-from database import get_student_by_roll, init_db, list_sessions, list_students, save_registration
+from database import (
+    get_overall_summary,
+    get_session_summaries,
+    get_student_by_roll,
+    init_db,
+    list_sessions,
+    list_students,
+    save_registration,
+)
 from face_capture import FaceCapture
+from recognition import ensure_model, model_status
 from ui_theme import (
     callout,
     feature_cards,
@@ -49,6 +58,7 @@ from ui_theme import (
     site_footer,
     site_header,
     stat_cards,
+    trend_card,
     workflow,
 )
 
@@ -224,6 +234,7 @@ hero(
 # Quick dashboard
 students = [dict(r) for r in list_students()]
 sessions = [dict(r) for r in list_sessions()]
+recognition_ready, _recognition_status = model_status()
 stat_cards(
     [
         {
@@ -239,11 +250,41 @@ stat_cards(
         },
         {
             "label": "Recognition status",
-            "value": "Ready" if students else "Not ready",
-            "sub": "Build the model in Phase 2 after registering",
-            "tone": "good" if students else "bad",
+            "value": "Ready" if recognition_ready else "Not ready",
+            "sub": "Built automatically as students register",
+            "tone": "good" if recognition_ready else "bad",
         },
     ]
+)
+
+# Attendance trend across the latest sessions with real numbers.
+session_summaries = get_session_summaries()
+recent_sessions = list(session_summaries[:8])
+recent_sessions.reverse()
+series = [row["attendance_pct"] for row in recent_sessions]
+labels = [str(row["start_time"])[5:16] for row in recent_sessions]
+overall = get_overall_summary()
+tracked = sum(row["total_sessions"] for row in overall)
+attended = sum(row["attended"] for row in overall)
+pulse = round((attended / tracked) * 100) if tracked else 0
+trend_card(
+    title="Attendance pulse",
+    value=f"{pulse}%",
+    caption=(
+        "Overall attendance from the local ledger, plotted across the most "
+        "recent class sessions."
+    ),
+    series=series,
+    labels=labels,
+    metrics=[
+        ("Present", sum(row["present"] for row in overall)),
+        ("Late", sum(row["late"] for row in overall)),
+        ("Absent", sum(row["absent"] for row in overall)),
+        ("Left early", sum(row["left_early"] for row in overall)),
+        ("Sessions", len(session_summaries)),
+        ("Students", len(students)),
+    ],
+    note="" if tracked else "Run a class session and the trend will appear here.",
 )
 
 workflow(
@@ -254,8 +295,8 @@ workflow(
             "text": "Add a student, capture a few face photos and record guardian consent.",
         },
         {
-            "title": "Build the model",
-            "text": "Train the recogniser locally in Phase 2 — no cloud upload needed.",
+            "title": "Train automatically",
+            "text": "The recogniser rebuilds locally whenever face photos change — no cloud upload needed.",
         },
         {
             "title": "Take attendance",
@@ -441,10 +482,16 @@ with details_col:
             st.error(f"Database error: {exc}")
             st.stop()
 
+        # Rebuild recognition immediately so the next phase works without a manual step.
+        try:
+            _ready, model_message = ensure_model(force=True)
+        except Exception as exc:
+            model_message = f"Recognition model will rebuild automatically later ({exc})."
+
         # Ask the next rerun to clear inputs and temporary photos.
         st.session_state.last_success = (
             f"Saved {name.strip()} ({clean_roll}) with {captured} photos. "
-            f"Database ID: {student_id}"
+            f"Database ID: {student_id}. {model_message}"
         )
         st.session_state.pending_reset = True
         st.rerun()
@@ -642,7 +689,7 @@ site_footer(
     ],
     note=(
         f"Build {APP_VERSION} · {APP_BUILD}. Face images stay on this laptop and "
-        "are ignored by Git. Build the model in Phase 2, then mark a class in "
-        "Phase 4."
+        "are ignored by Git. The recognition model builds automatically, then "
+        "you can mark a class in Phase 4."
     ),
 )

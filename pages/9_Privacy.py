@@ -22,6 +22,7 @@ from database import (
     withdraw_consent,
 )
 from permissions import can
+from recognition import ensure_model, reset_model
 
 
 user = require_login(roles=["admin", "teacher"])
@@ -138,8 +139,8 @@ with col_a:
 with col_b:
     st.markdown("**Withdraw consent and delete biometrics**")
     st.caption(
-        "This deletes the student's face photos permanently. Rebuild the "
-        "recognition model afterwards. Attendance history is kept."
+        "This deletes the student's face photos permanently. The recognition "
+        "model refreshes automatically. Attendance history is kept."
     )
     with st.form("withdraw_consent_form"):
         reason = st.text_input("Reason", value="Guardian request")
@@ -148,12 +149,13 @@ with col_b:
             result = withdraw_consent(
                 student["id"], note=reason, username=user["username"]
             )
+            reset_model()
+            ensure_model(force=True)
             st.success(
                 f"Consent withdrawn for {result['name']}. Deleted "
                 f"{result['deleted_files']} photo(s); {result['missing_files']} "
-                "were already missing."
+                "were already missing. The recognition model was refreshed."
             )
-            st.warning("Rebuild the recognition model on the Recognition page.")
             st.rerun()
 
 st.divider()
@@ -180,9 +182,11 @@ else:
         if not result["ran"]:
             st.info(f"Cleanup skipped: {result['reason']}.")
         elif result["deleted_students"]:
+            reset_model()
+            ensure_model(force=True)
             st.success(
                 f"Deleted biometrics for {result['deleted_students']} student(s). "
-                "Rebuild the recognition model afterwards."
+                "The recognition model was refreshed."
             )
         else:
             st.success("No expired consents found. Nothing was deleted.")
@@ -206,7 +210,9 @@ else:
                     f"- {report['name']} ({report['roll_number']}): "
                     f"{report['deleted_files']} photo(s) deleted"
                 )
-            st.warning("Rebuild the recognition model on the Recognition page.")
+            reset_model()
+            ensure_model(force=True)
+            st.success("The recognition model was refreshed automatically.")
         else:
             st.success("No expired consents found. Nothing was deleted.")
 
@@ -223,10 +229,11 @@ else:
             )
             if st.form_submit_button("Erase all face biometrics", disabled=not confirm):
                 result = erase_all_face_biometrics(username=user["username"])
+                reset_model()
                 st.success(
                     f"Deleted {result['deleted_files']} photo(s); "
                     f"{result['missing_files']} were already missing. "
-                    "Rebuild the recognition model before the next class."
+                    "The recognition model will rebuild when students are registered."
                 )
                 st.rerun()
 

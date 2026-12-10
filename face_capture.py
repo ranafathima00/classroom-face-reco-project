@@ -116,7 +116,7 @@ class FaceCapture:
         """Detect ALL faces in a frame.
 
         Returns a list of (crop, bbox) pairs. Each crop is 200x200 BGR.
-        Used by Phase 2 recognition for several students at once.
+        Used by live recognition for several students at once.
         """
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         faces = self.cascade.detectMultiScale(
