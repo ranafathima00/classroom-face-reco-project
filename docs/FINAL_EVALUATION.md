@@ -92,10 +92,12 @@ also compares each student's own model and rejects near-ties with
 `LBPH_MARGIN`.
 
 **Q: How is a wrong name prevented?**
-A: Three checks: confidence must be below `LBPH_CONFIDENCE_MAX`, the best
-student must beat the second-best by `LBPH_MARGIN`, and `check_model.py` lets you
-audit the gallery. Unknown or ambiguous faces are shown as Unknown and alert the
-teacher.
+A: Several checks: confidence must be below `LBPH_CONFIDENCE_MAX`; a very strong
+match (below `LBPH_STRONG_MATCH`) must still beat the runner-up by
+`LBPH_STRONG_MARGIN`; otherwise the best student must beat the second-best by
+`LBPH_MARGIN`. A student is never assigned to two faces in the same frame, and
+`check_model.py` lets you audit the gallery. Unknown or ambiguous faces are shown
+as Unknown and alert the teacher.
 
 **Q: Where is biometric data stored and how is it protected?**
 A: Encrypted JPEG files under `data/faces`, keyed by `data/face_key.key` using

@@ -25,6 +25,8 @@ from biometrics import load_face_image
 from config import (
     LBPH_CONFIDENCE_MAX,
     LBPH_MARGIN,
+    LBPH_STRONG_MARGIN,
+    LBPH_STRONG_MATCH,
     LABELS_PATH,
     MODEL_PATH,
     absolute_from_relative,
@@ -38,6 +40,11 @@ class RecognitionError(Exception):
 
 
 _DETECTOR = None
+
+# Bump this whenever the training pipeline changes (augmentation, preprocessing,
+# model type). It is mixed into ``_face_signature`` so an existing model is
+# rebuilt automatically instead of silently keeping old training behaviour.
+AUGMENTATION_VERSION = "2"
 
 
 def backend_name() -> str:
@@ -69,17 +76,59 @@ def _prepare_gray(image) -> np.ndarray:
 
 
 def _augment(gray: np.ndarray):
-    """Make the model more tolerant of pose and light changes.
+    """Make the model tolerate real webcam conditions.
 
-    One registration photo becomes four slightly different training samples:
-    normal, mirrored, a little brighter, and a little darker.
+    LBPH is very sensitive to small changes, so each registration photo is
+    expanded into several training samples that mimic a live laptop camera:
+
+    * mirror (front camera flips the scene)
+    * brighter / darker lighting
+    * small in-plane rotations (head tilt)
+    * small zoom in/out (student leans towards/away from the camera)
+    * slight blur (focus hunting)
+    * mild sensor noise (cheap webcams in low light)
+
+    The noise is drawn from a fixed seed so a given photo always produces the
+    same samples. That keeps training reproducible and lets ``_face_signature``
+    stay stable between runs.
     """
-    return [
+    out = [
         gray,
         cv2.flip(gray, 1),
         cv2.convertScaleAbs(gray, alpha=1.15, beta=10),
         cv2.convertScaleAbs(gray, alpha=0.85, beta=-10),
     ]
+
+    height, width = gray.shape[:2]
+    centre = (width / 2.0, height / 2.0)
+
+    # Head tilt: small rotations either way.
+    for angle in (-8.0, 8.0):
+        matrix = cv2.getRotationMatrix2D(centre, angle, 1.0)
+        out.append(
+            cv2.warpAffine(
+                gray, matrix, (width, height), borderMode=cv2.BORDER_REPLICATE
+            )
+        )
+
+    # Leaning towards / away from the camera: small zoom.
+    for scale in (0.90, 1.10):
+        matrix = cv2.getRotationMatrix2D(centre, 0.0, scale)
+        out.append(
+            cv2.warpAffine(
+                gray, matrix, (width, height), borderMode=cv2.BORDER_REPLICATE
+            )
+        )
+
+    # Slight out-of-focus blur.
+    out.append(cv2.GaussianBlur(gray, (3, 3), 0))
+
+    # Mild, fixed-seed sensor noise.
+    rng = np.random.default_rng(12345)
+    noise = rng.normal(0.0, 8.0, gray.shape)
+    out.append(np.clip(gray.astype(np.int16) + noise, 0, 255).astype(np.uint8))
+
+    return out
 
 
 def model_status() -> tuple[bool, str]:
@@ -104,6 +153,7 @@ def _face_signature() -> str:
         ).fetchall()
 
     digest = hashlib.sha256()
+    digest.update(f"augmentation-{AUGMENTATION_VERSION}".encode("utf-8"))
     for row in rows:
         path = absolute_from_relative(row["file_path"])
         digest.update(str(row["id"]).encode("utf-8"))
@@ -329,24 +379,133 @@ def _load_student_models():
     return models
 
 
+def classify_match(
+    best_confidence: float,
+    second_confidence: float | None,
+    *,
+    threshold: float,
+    margin: float,
+    strong_match: float,
+    strong_margin: float = 0.0,
+) -> dict:
+    """Decide whether one face is a confident, unambiguous match.
+
+    This is the single place that encodes the recognition rules, so the live
+    pages and the tests share exactly the same behaviour.
+
+    Rules (in order):
+
+    1. Threshold — anything worse than ``threshold`` is ``Unknown``. This keeps
+       genuinely unknown people from being given a student's name.
+    2. Strong-match bypass — if the winning confidence is at or below
+       ``strong_match`` AND it beats the runner-up by at least ``strong_margin``,
+       the face is accepted without needing the larger ``margin``. Live frames
+       leave a nearby second place, so demanding the full margin here would
+       throw away correct names. The small separation floor still rejects a
+       near-perfect tie such as 49.0 vs 49.4.
+    3. Ambiguity margin — the best student must beat the second-best by at
+       least ``margin`` points. If two students look almost identical we refuse
+       to guess.
+
+    Returns a dict with ``known``, ``ambiguous`` and a human ``reason``.
+    """
+    if best_confidence > threshold:
+        return {
+            "known": False,
+            "ambiguous": False,
+            "reason": (
+                f"confidence {best_confidence:.0f} is worse than the "
+                f"threshold {threshold:.0f}"
+            ),
+        }
+
+    gap = None
+    if second_confidence is not None:
+        gap = second_confidence - best_confidence
+
+    if best_confidence <= strong_match and (gap is None or gap >= strong_margin):
+        return {
+            "known": True,
+            "ambiguous": False,
+            "reason": "accepted (strong match)",
+        }
+
+    if gap is not None and gap < margin:
+        return {
+            "known": False,
+            "ambiguous": True,
+            "reason": "ambiguous match (two students looked almost identical)",
+        }
+
+    return {"known": True, "ambiguous": False, "reason": "accepted"}
+
+
+def resolve_duplicate_faces(matches: list[dict]) -> list[dict]:
+    """Stop one student from being assigned to two faces in the same frame.
+
+    A person cannot appear twice in one photo, so if two detected faces both
+    resolve to the same student we keep the more confident one (lower LBPH
+    confidence) and demote the other face to ``Unknown``.
+    """
+    best_by_student: dict[int, int] = {}
+    for index, match in enumerate(matches):
+        if not match.get("known"):
+            continue
+        student_id = match.get("student_id")
+        if student_id is None:
+            continue
+        incumbent = best_by_student.get(student_id)
+        if incumbent is None or (
+            match["confidence"] < matches[incumbent]["confidence"]
+        ):
+            best_by_student[student_id] = index
+
+    keep = set(best_by_student.values())
+    for index, match in enumerate(matches):
+        if match.get("known") and index not in keep:
+            student_id = match.get("student_id")
+            match.update(
+                {
+                    "known": False,
+                    "ambiguous": False,
+                    "label": "Unknown",
+                    "name": "Unknown",
+                    "roll_number": "-",
+                    "class_name": "-",
+                    "reason": (
+                        "duplicate match (the same student already matched "
+                        "another face in this frame)"
+                    ),
+                    "explanation": (
+                        "Rejected because this student was already matched to a "
+                        "different, more confident face in the same frame. A "
+                        "person cannot appear twice at once."
+                    ),
+                }
+            )
+    return matches
+
+
 def recognize_frame(frame):
     """Recognise all faces in one BGR frame.
 
-    Returns a list of result dicts:
+    Each detected face is matched independently. Returns a list of result dicts:
       known, ambiguous, name, roll_number, class_name, confidence, bbox
     """
     model, meta = _load_model_and_meta()
     student_models = _load_student_models()
     threshold = float(LBPH_CONFIDENCE_MAX)
     margin = float(LBPH_MARGIN)
+    strong_match = float(LBPH_STRONG_MATCH)
+    strong_margin = float(LBPH_STRONG_MARGIN)
     labels = meta.get("labels", {})
 
-    results = []
+    matches = []
     for crop, bbox in get_detector().detect_faces(frame):
         prepared = _prepare_gray(crop)
         label, confidence = model.predict(prepared)
         student = labels.get(str(label))
-        ambiguous = False
+        second_confidence = None
 
         # Compare every student's own model and reject near-ties.
         if student_models:
@@ -357,46 +516,53 @@ def recognize_frame(frame):
             best_confidence, best_id = scores[0]
             confidence = best_confidence
             student = labels.get(str(best_id))
-            if len(scores) > 1 and (scores[1][0] - best_confidence) < margin:
-                ambiguous = True
-
-        known = student is not None and confidence <= threshold and not ambiguous
+            if len(scores) > 1:
+                second_confidence = scores[1][0]
 
         if student is None:
             reason = "no registered student matched"
-        elif ambiguous:
-            reason = "ambiguous match (two students looked almost identical)"
-        elif confidence > threshold:
-            reason = (
-                f"confidence {confidence:.0f} is worse than the "
-                f"threshold {threshold:.0f}"
-            )
-        else:
-            reason = "accepted"
-
-        if known:
-            explanation = (
-                f"Face matched {student['name']} ({student['roll_number']}) with "
-                f"confidence {confidence:.0f}, which is within the threshold of "
-                f"{threshold:.0f} and clearly ahead of the next best match."
-            )
-        elif ambiguous:
-            explanation = (
-                "Rejected because two different students matched almost equally "
-                "well. The system refuses to guess a name."
-            )
-        elif student is not None:
-            explanation = (
-                f"Rejected because confidence {confidence:.0f} is above the "
-                f"threshold {threshold:.0f}. Improve lighting or re-register photos."
-            )
-        else:
+            known, ambiguous = False, False
             explanation = (
                 "Rejected because the face did not match any registered student."
             )
+        else:
+            decision = classify_match(
+                float(confidence),
+                second_confidence,
+                threshold=threshold,
+                margin=margin,
+                strong_match=strong_match,
+                strong_margin=strong_margin,
+            )
+            known, ambiguous, reason = (
+                decision["known"],
+                decision["ambiguous"],
+                decision["reason"],
+            )
+            if known:
+                explanation = (
+                    f"Face matched {student['name']} ({student['roll_number']}) "
+                    f"with confidence {confidence:.0f}, which is within the "
+                    f"threshold of {threshold:.0f}"
+                )
+                if reason.startswith("accepted (strong"):
+                    explanation += " and is a strong enough match to skip the ambiguity check."
+                else:
+                    explanation += " and clearly ahead of the next best match."
+            elif ambiguous:
+                explanation = (
+                    "Rejected because two different students matched almost "
+                    "equally well. The system refuses to guess a name."
+                )
+            else:
+                explanation = (
+                    f"Rejected because confidence {confidence:.0f} is above the "
+                    f"threshold {threshold:.0f}. Improve lighting or re-register "
+                    "photos."
+                )
 
         if not known:
-            results.append(
+            matches.append(
                 {
                     "known": False,
                     "ambiguous": ambiguous,
@@ -413,7 +579,7 @@ def recognize_frame(frame):
                 }
             )
         else:
-            results.append(
+            matches.append(
                 {
                     "known": True,
                     "ambiguous": False,
@@ -430,7 +596,7 @@ def recognize_frame(frame):
                 }
             )
 
-    return results
+    return resolve_duplicate_faces(matches)
 
 
 def draw_results(frame, results):

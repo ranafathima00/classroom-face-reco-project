@@ -423,19 +423,29 @@ files. Those students must be re-registered before recognition can work for them
 
 ### Tuning
 
-`LBPH_CONFIDENCE_MAX` (default `70.0`) and `LBPH_MARGIN` (default `15.0`) are in
-`config.py`. Delete `data/lbph_model.yml` and `data/lbph_labels.json` (or reopen
-a recognition page) to rebuild with the new values.
+Recognition settings live in `config.py`:
 
-- Lower `LBPH_CONFIDENCE_MAX` (e.g. `60`) if strangers are wrongly matched.
-- Raise it (e.g. `80`) if real students show as Unknown too often.
-- `LBPH_MARGIN` protects against wrong names: if the best student and the
-  second-best student are within this distance, the face is shown as
-  **Unknown** instead of guessing. Raise it (e.g. `25`) to be safer.
+- `LBPH_CONFIDENCE_MAX` (default `90`) — anything worse than this is **Unknown**.
+- `LBPH_MARGIN` (default `14`) — the best student must beat the second-best by
+  this much, otherwise the face is **Unknown**.
+- `LBPH_STRONG_MATCH` (default `50`) — a very close match skips the full margin,
+  because live webcam frames always leave a nearby second place.
+- `LBPH_STRONG_MARGIN` (default `2`) — even a strong match must beat the runner-up
+  by this small amount, so a near-perfect tie stays **Unknown**.
 
-Training now uses data augmentation: every registration photo becomes four
-samples (normal, mirrored, brighter, darker), which makes recognition more
-tolerant of lighting and head angle.
+All four can be overridden with environment variables of the same name. Delete
+`data/lbph_model.yml` and `data/lbph_labels.json` (or reopen a recognition page)
+to rebuild with new training values; the model also rebuilds automatically when
+the registered photos or the augmentation version change.
+
+- Lower `LBPH_CONFIDENCE_MAX` (e.g. `80`) if strangers are wrongly matched.
+- Raise it if real students show as Unknown too often.
+- Raise `LBPH_MARGIN` (e.g. `18`) to be safer against wrong names.
+- Set `LBPH_STRONG_MATCH=0` to disable the strong-match bypass entirely.
+
+Training uses data augmentation: every registration photo becomes several
+samples (normal, mirrored, brighter, darker, small rotations, slight zoom,
+blur, and mild sensor noise) to mimic real laptop-camera conditions.
 
 ### Check model health
 

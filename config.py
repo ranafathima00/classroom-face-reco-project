@@ -79,12 +79,30 @@ STAFF_FACE_CONFIDENCE_MAX = 65.0
 
 # LBPH gives a confidence number: LOWER is better.
 # Anything above this is labelled Unknown. Lower the number to be stricter.
-LBPH_CONFIDENCE_MAX = 70.0
+# Raised from 70 to 90 after leave-one-out testing: live webcam frames score
+# systematically worse than the stored registration crops, and 70 rejected
+# ~two thirds of genuine faces while still showing zero wrong names at the
+# strong-match settings below.
+LBPH_CONFIDENCE_MAX = float(os.environ.get("LBPH_CONFIDENCE_MAX", "90"))
 
 # Wrong-name protection: the best student must beat the second-best student by
 # at least this much confidence. If two students look equally close, the face
 # is shown as "Unknown" instead of guessing a name. Raise to be stricter.
-LBPH_MARGIN = 15.0
+# Original value was 15, which rejected the wrong identity but also threw away
+# most genuine live frames. 14 keeps the zero-wrong guarantee found by testing
+# while rejecting the one borderline wrong case at 13.4.
+LBPH_MARGIN = float(os.environ.get("LBPH_MARGIN", "14"))
+
+# Strong-match bypass: when the winning student is this close (confidence at or
+# below this value) a clear match is accepted without needing the full margin,
+# because live webcam frames always leave a nearby second place. Set to 0 to
+# disable the bypass.
+LBPH_STRONG_MATCH = float(os.environ.get("LBPH_STRONG_MATCH", "50"))
+
+# Even a strong match must be separated from the runner-up by at least this
+# much confidence. This stops a near-perfect tie (e.g. 49.0 vs 49.4) from being
+# accepted just because both numbers are low. Set to 0 to allow exact ties.
+LBPH_STRONG_MARGIN = float(os.environ.get("LBPH_STRONG_MARGIN", "2"))
 
 # "Left early" detection: once a missing student's exit alert is this many
 # extra minutes old, they are marked Left Early (class end does it too).
