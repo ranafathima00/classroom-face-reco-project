@@ -70,7 +70,6 @@ CLASSRFACE RECOproject/
 │  ├─ 9_Privacy.py
 │  ├─ 10_Notifications.py
 │  ├─ 11_Student_Dashboard.py
-│  ├─ 12_Classroom_Environment.py
 │  └─ 13_Student_Details.py
 ├─ config.py                   # all settings and the visible build version
 ├─ database.py                 # SQLite schema, helpers and hash-chain ledger
@@ -653,7 +652,7 @@ These phases are implemented and tested on the SQLite backend.
 The tests use a temporary database and cover lockout, 2FA, audit logging,
 consent/withdrawal, parent notifications (late, absent, left early), daily
 summary counts, automatic-attendance timing and occupancy. Streamlit `AppTest`
-smoke-tests all 15 pages.
+smoke-tests all pages.
 
 ### Phase 12 - Documentation and evaluation
 
@@ -725,8 +724,7 @@ optional; password login always works as a fallback.
 ## 5i. Advanced security, privacy and AI features
 
 Most of these features are built on top of the existing pages so the demo flow
-stays the same. CO2 monitoring adds one new page. Each row below says where to
-see it.
+stays the same. Each row below says where to see it.
 
 ### Emergency classroom alert
 
@@ -833,22 +831,11 @@ see it.
 ### Automatic lecture summary (educational AI)
 
 - **Phase 7 → Automatic lecture summary (AI)** writes a short lesson report from
-  the session's attendance, punctuality, exit/return events, CO2 average/peak and
-  your own notes.
-- It adds **recommendations** (for example: low attendance follow-up, more
-  ventilation, reiterate the start time) and can be downloaded as Markdown.
+  the session's attendance, punctuality, exit/return events and your own notes.
+- It adds **recommendations** (for example: low attendance follow-up, reiterate
+  the start time) and can be downloaded as Markdown.
 - It is generated **locally and deterministically** (`lecture_summary.py`), so it
   works offline and gives the same explanation for the same data.
-
-### CO2 monitoring (IoT)
-
-- New page **Classroom Environment (CO2)** (`pages/12_Classroom_Environment.py`).
-- Three ways to feed readings: **manual entry**, **CSV import**, or an **HTTP IoT
-  endpoint** set with `CO2_IOT_URL` (JSON like `{"ppm": 850}`). A built-in
-  **simulator** demonstrates it without hardware.
-- Thresholds are `CO2_WARN_PPM` (1000) and `CO2_DANGER_PPM` (1500). Poor air
-  raises a `CO2_ALERT` notification for admins/teachers, and the lecture summary
-  includes the lesson's average and peak.
 
 ---
 
@@ -960,7 +947,6 @@ see it.
 | Tampering / DB change alerts | `db_change_log` triggers + Security page |
 | Multi-camera support | `CAMERA_INDICES` + Phase 3 / Phase 4 camera selector and sweep |
 | Automatic lecture summary | `lecture_summary.py` + Phase 7 report |
-| CO2 monitoring (IoT) | `pages/12_Classroom_Environment.py` + `co2_readings` |
 | Backup and recovery | `backup.py` |
 | Automated tests | `tests/` (`pytest`) |
 | App window / PWA install | `launcher.py` (Edge/Chrome `--app`) + `pwa_app.py` manifest |
@@ -1008,6 +994,4 @@ see it.
 - Set `CAMERA_INDICES=0,1` (if you have two cameras) and confirm the camera
   selector and **Scan all cameras** work.
 - On Phase 7: add teacher notes and download the automatic lecture summary.
-- On Classroom Environment (CO2): add a reading (or simulate), check the status
-  colour and chart, and confirm a high reading raises a `CO2_ALERT`.
-- Create a backup, then run `pytest -q` and confirm all 37 tests pass.
+- Create a backup, then run `pytest -q` and confirm all tests pass.

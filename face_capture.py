@@ -93,9 +93,20 @@ class FaceCapture:
         return self.cap is not None and self.cap.isOpened()
 
     def stop(self) -> None:
-        if self.cap is not None:
-            self.cap.release()
-            self.cap = None
+        """Release the camera, ignoring OpenCV teardown errors.
+
+        Releasing a DirectShow capture can raise ``cv2.error`` while the
+        process is shutting down (for example when Streamlit stops a running
+        fragment). The camera is already gone in that case, so the error is
+        harmless and safe to swallow.
+        """
+        cap, self.cap = self.cap, None
+        if cap is None:
+            return
+        try:
+            cap.release()
+        except cv2.error:
+            pass
 
     def read_frame(self):
         """Return one BGR frame or raise a friendly error if camera stopped."""

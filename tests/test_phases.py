@@ -488,6 +488,28 @@ def test_multi_camera_configuration():
     assert len(indices) == len(set(indices)), "indexes should be unique"
 
 
+def test_face_capture_stop_swallows_opencv_release_error():
+    import cv2
+
+    from face_capture import FaceCapture
+
+    class FlakyCapture:
+        released = False
+
+        def release(self):
+            self.released = True
+            raise cv2.error("Unknown C++ exception from OpenCV code")
+
+    camera = FaceCapture()
+    flaky = FlakyCapture()
+    camera.cap = flaky
+
+    camera.stop()  # must not raise
+
+    assert flaky.released
+    assert camera.cap is None
+
+
 def test_co2_monitoring_and_alert():
     assert db.co2_level(500)["key"] == "good"
     assert db.co2_level(900)["key"] == "fair"
@@ -933,6 +955,15 @@ def test_attention_notifications_are_stored_and_throttled():
     assert db.log_attention_event(
         session_id, "NO-SUCH-ROLL", "SLEEP", "nobody"
     ) is False
+
+
+def test_classroom_environment_page_removed():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / "pages" / "12_Classroom_Environment.py").exists()
+    for page in (root / "pages").glob("*.py"):
+        assert "Classroom_Environment" not in page.read_text(encoding="utf-8")
 
 
 def test_phase6_page_runs_automatic_monitoring():
