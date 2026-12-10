@@ -177,11 +177,25 @@ else:
 
     if start:
         camera = FaceCapture(cam_index)
+        read_failures = 0
+        max_read_failures = 8
         try:
             camera.start()
             seen = {}
             for frame_no in range(1, int(max_frames) + 1):
-                frame = camera.read_frame()
+                try:
+                    frame = camera.read_frame()
+                except RuntimeError as exc:
+                    # A momentary camera blip should not end the session.
+                    read_failures += 1
+                    if read_failures >= max_read_failures:
+                        raise
+                    info_slot.warning(
+                        f"Camera blip detected - retrying ({read_failures}/{max_read_failures})..."
+                    )
+                    time.sleep(0.15)
+                    continue
+                read_failures = 0
                 results = recognize_frame(frame)
                 visible = [r for r in results if r["known"]]
                 annotated = draw_results(frame, visible)

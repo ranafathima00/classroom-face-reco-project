@@ -388,11 +388,25 @@ else:
     msg_slot = st.empty()
     if run:
         camera = FaceCapture(cam_index)
+        read_failures = 0
+        max_read_failures = 8
         try:
             camera.start()
             recent = []
             for i in range(1, int(max_frames) + 1):
-                frame = camera.read_frame()
+                try:
+                    frame = camera.read_frame()
+                except RuntimeError as exc:
+                    # Ride out a momentary camera blip instead of aborting.
+                    read_failures += 1
+                    if read_failures >= max_read_failures:
+                        raise
+                    msg_slot.warning(
+                        f"Camera blip detected - retrying ({read_failures}/{max_read_failures})..."
+                    )
+                    time.sleep(0.15)
+                    continue
+                read_failures = 0
                 results = recognize_frame(frame)
                 annotated = cv2.cvtColor(draw_results(frame, results), cv2.COLOR_BGR2RGB)
                 frame_slot.image(annotated, channels="RGB", caption=f"Attendance frame {i}")

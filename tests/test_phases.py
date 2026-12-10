@@ -5,6 +5,7 @@ Run:
 """
 
 import pyotp
+import pytest
 
 import database as db
 from config import MAX_LOGIN_ATTEMPTS
@@ -508,6 +509,79 @@ def test_face_capture_stop_swallows_opencv_release_error():
 
     assert flaky.released
     assert camera.cap is None
+
+
+class _FakeCaptureDevice:
+    """Minimal stand-in for cv2.VideoCapture used by read_frame tests."""
+
+    def __init__(self, results):
+        self._results = list(results)
+        self.released = False
+
+    def read(self):
+        if not self._results:
+            return False, None
+        return self._results.pop(0)
+
+    def isOpened(self):
+        return True
+
+    def release(self):
+        self.released = True
+
+
+def test_read_frame_retries_brief_dropout(monkeypatch):
+    import numpy as np
+
+    from face_capture import FaceCapture
+
+    frame = np.zeros((10, 10, 3), dtype=np.uint8)
+    camera = FaceCapture()
+    camera.cap = _FakeCaptureDevice(
+        [(False, None), (False, None), (True, frame)]
+    )
+    monkeypatch.setattr("face_capture.time.sleep", lambda *_: None)
+
+    result = camera.read_frame(attempts=3, delay=0)
+
+    assert result is frame
+
+
+def test_read_frame_reconnects_after_repeated_failure(monkeypatch):
+    import numpy as np
+
+    from face_capture import FaceCapture
+
+    frame = np.zeros((10, 10, 3), dtype=np.uint8)
+    camera = FaceCapture()
+    camera.cap = _FakeCaptureDevice([(False, None)] * 5)
+    reconnects = {"count": 0}
+
+    def fake_reconnect():
+        reconnects["count"] += 1
+        camera.cap = _FakeCaptureDevice([(True, frame)])
+        return True
+
+    monkeypatch.setattr(camera, "_reconnect", fake_reconnect)
+    monkeypatch.setattr("face_capture.time.sleep", lambda *_: None)
+
+    result = camera.read_frame(attempts=3, delay=0)
+
+    assert result is frame
+    assert reconnects["count"] == 1
+
+
+def test_read_frame_raises_only_after_reconnect_fails(monkeypatch):
+    from face_capture import FaceCapture
+
+    camera = FaceCapture()
+    camera.cap = _FakeCaptureDevice([(False, None)] * 10)
+    monkeypatch.setattr(camera, "_reconnect", lambda: False)
+    monkeypatch.setattr("face_capture.time.sleep", lambda *_: None)
+
+    with pytest.raises(RuntimeError, match="stopped responding"):
+        camera.read_frame(attempts=3, delay=0)
+
 
 
 def test_co2_monitoring_and_alert():

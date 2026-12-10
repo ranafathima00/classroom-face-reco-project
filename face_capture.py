@@ -5,6 +5,7 @@ Later we can add face_recognition (or an OpenCV LBPH fallback) for RECOGNITION.
 Detection is enough for registration and avoids dlib installation problems.
 """
 
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -108,17 +109,50 @@ class FaceCapture:
         except cv2.error:
             pass
 
-    def read_frame(self):
-        """Return one BGR frame or raise a friendly error if camera stopped."""
+    def read_frame(self, attempts: int = 3, delay: float = 0.05):
+        """Return one BGR frame, riding out brief camera dropouts.
+
+        Webcams sometimes return an empty frame for a moment (USB power
+        saving, a driver hiccup, or another app briefly grabbing the device).
+        A single failed read should not kill a live session, so retry a few
+        times and make one best-effort reconnect before giving up. Only raise
+        when the camera is genuinely unresponsive.
+        """
         if not self.is_opened():
             raise RuntimeError("Camera is not running.")
 
-        ok, frame = self.cap.read()
-        if not ok or frame is None:
-            raise RuntimeError(
-                "Camera stopped responding. Check the USB/webcam connection."
-            )
-        return frame
+        attempts = max(1, int(attempts))
+        for attempt in range(attempts):
+            ok, frame = self.cap.read()
+            if ok and frame is not None:
+                return frame
+            if attempt < attempts - 1:
+                time.sleep(delay)
+
+        # Still no frame: the USB device may have re-enumerated, so reconnect
+        # once and retry before declaring the camera dead.
+        if self._reconnect():
+            ok, frame = self.cap.read()
+            if ok and frame is not None:
+                return frame
+
+        raise RuntimeError(
+            "Camera stopped responding. Check the USB/webcam connection."
+        )
+
+    def _reconnect(self) -> bool:
+        """Release and reopen the camera. Best-effort; never raises."""
+        cap, self.cap = self.cap, None
+        if cap is not None:
+            try:
+                cap.release()
+            except cv2.error:
+                pass
+        try:
+            self.start()
+        except Exception:
+            return False
+        return self.is_opened()
 
     # -----------------------------------------------------------------------
     # Face detection and saving
