@@ -62,7 +62,7 @@ if mode == "Browser camera snapshot":
 
         known = [r for r in results if r["known"]]
         st.image(
-            draw_results(frame, results, show_unknown=False),
+            draw_results(frame, known),
             channels="BGR",
             caption="Recognition result",
         )
@@ -140,7 +140,7 @@ else:
                     continue
                 known = [r for r in sweep_results if r["known"]]
                 st.image(
-                    draw_results(frame, sweep_results, show_unknown=False),
+                    draw_results(frame, known),
                     channels="BGR",
                     caption=f"Camera {index}",
                 )
@@ -183,7 +183,8 @@ else:
             for frame_no in range(1, int(max_frames) + 1):
                 frame = camera.read_frame()
                 results = recognize_frame(frame)
-                annotated = draw_results(frame, results, show_unknown=False)
+                visible = [r for r in results if r["known"]]
+                annotated = draw_results(frame, visible)
                 annotated = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 frame_slot.image(annotated, channels="RGB", caption=f"Live frame {frame_no}")
 
