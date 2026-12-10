@@ -599,11 +599,17 @@ def recognize_frame(frame):
     return resolve_duplicate_faces(matches)
 
 
-def draw_results(frame, results):
-    """Draw green/red boxes and names onto a copy of the frame."""
+def draw_results(frame, results, show_unknown=True):
+    """Draw green/red boxes and names onto a copy of the frame.
+
+    When ``show_unknown`` is False, rejected faces are not drawn at all, so the
+    view shows only recognized students (used by the live recognition page).
+    """
     display = frame.copy()
 
     for result in results:
+        if not result["known"] and not show_unknown:
+            continue
         x1, y1, x2, y2 = result["bbox"]
         colour = (0, 220, 0) if result["known"] else (0, 0, 255)
         text = f"{result['label']} ({result['confidence']:.0f}{'?' if result.get('ambiguous') else ''})"

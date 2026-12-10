@@ -1,7 +1,8 @@
 """Phase 3: live multi-face recognition.
 
 This page shows recognized faces in real time (OpenCV mode) or from browser
-camera snapshots. It labels known students and marks others as Unknown.
+camera snapshots. Only recognized students are displayed; rejected faces stay
+hidden but are still recorded silently for the alert dashboard.
 
 Attendance marking / exit alerts come in later phases.
 """
@@ -27,7 +28,7 @@ def pil_to_bgr(uploaded_file):
 user = require_login(roles=["admin", "teacher"])
 
 st.title("Phase 3 - Live Multi-Face Recognition")
-st.caption("Recognizes several students at once. Known = green, Unknown = red.")
+st.caption("Recognizes students in view. Only recognized students are shown.")
 
 ready, status = ensure_model()
 if ready:
@@ -49,7 +50,7 @@ mode = st.radio(
 st.subheader("Live view")
 
 if mode == "Browser camera snapshot":
-    st.info("Take a photo. The system will detect and recognize all visible faces.")
+    st.info("Take a photo. The system will recognize the students who are in view.")
     uploaded = st.camera_input("Take a classroom photo")
     if uploaded is not None:
         frame = pil_to_bgr(uploaded)
@@ -59,15 +60,22 @@ if mode == "Browser camera snapshot":
             st.error(str(exc))
             st.stop()
 
-        st.image(draw_results(frame, results), channels="BGR", caption="Recognition result")
+        known = [r for r in results if r["known"]]
+        st.image(
+            draw_results(frame, results, show_unknown=False),
+            channels="BGR",
+            caption="Recognition result",
+        )
         log_recognition_results(None, results, username=user["username"])
+        # Keep unknown-face alerts in the database, but do not display them here.
         unknown = [r for r in results if not r["known"]]
         if unknown:
-            if log_unknown_face(None, max(r["confidence"] for r in unknown)):
-                st.toast("Unknown face detected!", icon="🚨")
-            st.warning(f"Unknown face detected ({len(unknown)}). Check the dashboard alerts.")
+            log_unknown_face(None, max(r["confidence"] for r in unknown))
+
         if not results:
             st.warning("No faces detected.")
+        elif not known:
+            st.info("No recognized student in this photo yet. Try better lighting or face the camera.")
         else:
             st.dataframe(
                 [
@@ -77,21 +85,15 @@ if mode == "Browser camera snapshot":
                         "Class": r["class_name"],
                         "Confidence (lower=better)": r["confidence"],
                         "Threshold": r["threshold"],
-                        "Status": "Known" if r["known"] else "Unknown",
-                        "Why": r["reason"],
                     }
-                    for r in results
+                    for r in known
                 ],
                 hide_index=True,
                 width="stretch",
             )
-            if results:
-                with st.expander("Explainable AI: why each face was accepted/rejected"):
-                    for r in results:
-                        decision = "Accepted" if r["known"] else "Rejected"
-                        st.write(
-                            f"**{r['name']}** — {decision}. {r['explanation']}"
-                        )
+            with st.expander("Explainable AI: why each recognized face was accepted"):
+                for r in known:
+                    st.write(f"**{r['name']}** — Accepted. {r['explanation']}")
 
 else:
     st.info(
@@ -136,8 +138,9 @@ else:
                 except RecognitionError as exc:
                     st.warning(f"Camera {index}: {exc}")
                     continue
+                known = [r for r in sweep_results if r["known"]]
                 st.image(
-                    draw_results(frame, sweep_results),
+                    draw_results(frame, sweep_results, show_unknown=False),
                     channels="BGR",
                     caption=f"Camera {index}",
                 )
@@ -147,7 +150,7 @@ else:
                 unknown = [r for r in sweep_results if not r["known"]]
                 if unknown:
                     log_unknown_face(None, max(r["confidence"] for r in unknown))
-                for r in sweep_results:
+                for r in known:
                     sweep.append(
                         {
                             "Camera": index,
@@ -155,7 +158,6 @@ else:
                             "Roll No": r["roll_number"],
                             "Class": r["class_name"],
                             "Confidence": r["confidence"],
-                            "Status": "Known" if r["known"] else "Unknown",
                         }
                     )
             if sweep:
@@ -181,27 +183,24 @@ else:
             for frame_no in range(1, int(max_frames) + 1):
                 frame = camera.read_frame()
                 results = recognize_frame(frame)
-                annotated = draw_results(frame, results)
+                annotated = draw_results(frame, results, show_unknown=False)
                 annotated = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 frame_slot.image(annotated, channels="RGB", caption=f"Live frame {frame_no}")
 
                 now = time.strftime("%H:%M:%S")
                 unknown = [r for r in results if not r["known"]]
                 if unknown:
+                    # Recorded silently for the alert dashboard; never displayed.
                     log_unknown_face(None, max(r["confidence"] for r in unknown))
                 for r in results:
-                    key = (
-                        r["roll_number"]
-                        if r["known"]
-                        else f"UNKNOWN-{frame_no}-{r['bbox'][0]}"
-                    )
-                    seen[key] = {
+                    if not r["known"]:
+                        continue
+                    seen[r["roll_number"]] = {
                         "Name": r["name"],
                         "Roll No": r["roll_number"],
                         "Class": r["class_name"],
                         "Last seen": now,
                         "Confidence": r["confidence"],
-                        "Status": "Known" if r["known"] else "Unknown",
                     }
 
                 if seen:
@@ -209,7 +208,7 @@ else:
                         list(seen.values()), hide_index=True, width="stretch"
                     )
                 else:
-                    table_slot.warning("No faces detected in this frame.")
+                    table_slot.info("Waiting for a recognized student...")
 
                 if results and frame_no % 30 == 0:
                     log_recognition_results(None, results, username=user["username"])

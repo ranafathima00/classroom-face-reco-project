@@ -11,6 +11,8 @@ apart:
 * the same student cannot be assigned to two faces in one frame
 """
 
+import numpy as np
+
 import recognition
 from config import (
     LBPH_CONFIDENCE_MAX,
@@ -18,7 +20,7 @@ from config import (
     LBPH_STRONG_MARGIN,
     LBPH_STRONG_MATCH,
 )
-from recognition import classify_match, resolve_duplicate_faces
+from recognition import classify_match, draw_results, resolve_duplicate_faces
 
 
 def _decide(
@@ -197,3 +199,40 @@ def test_recognize_frame_prevents_duplicate_student_assignment(monkeypatch):
     assert len(known) == 1, "only one face may keep the student"
     assert known[0]["confidence"] == 15.0
     assert any("duplicate" in r["reason"] for r in results)
+
+
+# ---------------------------------------------------------------------------
+# draw_results: the live page hides Unknown faces
+# ---------------------------------------------------------------------------
+def _draw_result(known, bbox):
+    return {
+        "known": known,
+        "bbox": bbox,
+        "label": "rana" if known else "Unknown",
+        "confidence": 20.0 if known else 95.0,
+        "ambiguous": False,
+    }
+
+
+def test_draw_results_can_hide_unknown_faces():
+    frame = np.zeros((60, 60, 3), dtype=np.uint8)
+    results = [
+        _draw_result(True, (2, 2, 20, 20)),
+        _draw_result(False, (35, 35, 55, 55)),
+    ]
+
+    hidden = draw_results(frame, results, show_unknown=False)
+
+    # The hidden Unknown box must leave its region untouched.
+    assert np.array_equal(hidden[35:56, 35:56], frame[35:56, 35:56])
+    # The recognized student is still drawn (the region changed).
+    assert not np.array_equal(hidden[2:21, 2:21], frame[2:21, 2:21])
+
+
+def test_draw_results_shows_unknown_by_default():
+    frame = np.zeros((60, 60, 3), dtype=np.uint8)
+    results = [_draw_result(False, (10, 10, 30, 30))]
+
+    drawn = draw_results(frame, results)
+
+    assert not np.array_equal(drawn[10:31, 10:31], frame[10:31, 10:31])
