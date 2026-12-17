@@ -20,6 +20,7 @@ from PIL import Image, ImageTk
 
 from config import (
     AUTO_CAPTURE_DELAY,
+    CLASS_OPTIONS,
     DEFAULT_PHOTOS,
     MAX_PHOTOS,
     MIN_PHOTOS,
@@ -101,9 +102,12 @@ class RegistrationApp:
         )
 
         ttk.Label(form, text="Class *").grid(row=3, column=0, sticky="w", pady=6)
-        ttk.Entry(form, textvariable=self.class_var, width=30).grid(
-            row=3, column=1, sticky="ew", pady=6
-        )
+        ttk.Combobox(
+            form,
+            textvariable=self.class_var,
+            values=list(CLASS_OPTIONS),
+            width=27,
+        ).grid(row=3, column=1, sticky="ew", pady=6)
 
         ttk.Label(form, text="Guardian name").grid(row=4, column=0, sticky="w", pady=6)
         ttk.Entry(form, textvariable=self.guardian_name_var, width=30).grid(

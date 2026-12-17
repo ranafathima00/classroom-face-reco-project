@@ -7,6 +7,7 @@ Deleting a student removes their database rows and saved face photos.
 import streamlit as st
 
 from auth import require_login
+from config import class_options
 from database import (
     create_user,
     delete_student,
@@ -48,7 +49,19 @@ else:
         edit_name = st.text_input("Name", value=selected["name"])
         edit_roll = st.text_input("Roll number", value=selected["roll_number"])
         edit_code = st.text_input("Student ID", value=selected["student_code"] or "")
-        edit_class = st.text_input("Class", value=selected["class_name"])
+        current_class = selected["class_name"] or ""
+        class_choices = class_options(current_class)
+        edit_class = st.selectbox(
+            "Class",
+            class_choices,
+            index=(
+                class_choices.index(current_class)
+                if current_class in class_choices
+                else 0
+            ),
+            accept_new_options=True,
+            help="Pick a class from the list or type a new one.",
+        )
         saved = st.form_submit_button("Save changes")
     if saved:
         try:

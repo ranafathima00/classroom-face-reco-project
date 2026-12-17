@@ -37,6 +37,7 @@ from config import (
     DEFAULT_PHOTOS,
     MAX_PHOTOS,
     MIN_PHOTOS,
+    class_options,
     normalise_roll_number,
 )
 from database import (
@@ -392,7 +393,13 @@ with details_col:
         key="student_code_input",
         help="Optional college/university ID, e.g. 4PA24IC045. Must be unique.",
     )
-    class_name = st.text_input("Class *", key="class_input")
+    class_name = st.selectbox(
+        "Class *",
+        class_options(),
+        key="class_input",
+        accept_new_options=True,
+        help="Pick a class from the list or type a new one.",
+    )
     guardian_name = st.text_input(
         "Guardian name",
         key="guardian_name_input",

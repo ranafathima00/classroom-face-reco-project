@@ -16,6 +16,7 @@ from PIL import Image
 
 from auth import require_login
 from auto_attendance import apply_results, auto_end_due, default_session
+from config import class_options
 from database import (
     apply_manual_correction,
     clear_offline_queue,
@@ -148,6 +149,10 @@ else:
     classes = sorted(
         {str(row["class_name"]) for row in list_students() if row["class_name"]}
     )
+    class_choices = class_options(
+        *classes, st.session_state.get("auto_quick_class", "")
+    )
+    default_class = classes[0] if classes else "CSE-A"
     st.markdown("**One-click automatic attendance**")
     st.caption(
         "Starts now, scans every two seconds and ends itself when the duration "
@@ -156,7 +161,15 @@ else:
     q1, q2, q3, q4 = st.columns(4)
     quick_subject = q1.text_input("Subject", value="Lecture", key="auto_quick_subject")
     quick_class = q2.selectbox(
-        "Class", classes or ["CSE-A"], key="auto_quick_class"
+        "Class",
+        class_choices,
+        index=(
+            class_choices.index(default_class)
+            if default_class in class_choices
+            else 0
+        ),
+        key="auto_quick_class",
+        accept_new_options=True,
     )
     quick_duration = q3.number_input(
         "Duration (minutes)",
@@ -198,9 +211,19 @@ else:
             st.rerun()
 
     with st.expander("Or configure the session manually"):
+        manual_class_choices = class_options(*classes)
         with st.form("session_form"):
             subject = st.text_input("Subject", value="DBMS")
-            class_name = st.text_input("Class name (must match registered students)", value="CSE-A")
+            class_name = st.selectbox(
+                "Class name (must match registered students)",
+                manual_class_choices,
+                index=(
+                    manual_class_choices.index(default_class)
+                    if default_class in manual_class_choices
+                    else 0
+                ),
+                accept_new_options=True,
+            )
             now = datetime.now().replace(second=0, microsecond=0)
             start_dt = st.text_input("Start time (YYYY-MM-DD HH:MM:SS)", value=now.strftime("%Y-%m-%d %H:%M:%S"))
             end_dt = st.text_input("End time (YYYY-MM-DD HH:MM:SS)", value=(now + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))

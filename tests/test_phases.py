@@ -583,6 +583,27 @@ def test_read_frame_raises_only_after_reconnect_fails(monkeypatch):
         camera.read_frame(attempts=3, delay=0)
 
 
+def test_class_options_include_standard_and_existing_classes():
+    from config import CLASS_OPTIONS, class_options
+
+    expected = (
+        "CSE-ICSB",
+        "CSE-A",
+        "CSE-B",
+        "CSE-AIML",
+        "MECH",
+        "CIVIL",
+        "BIOTECHNOLOGY",
+    )
+    for name in expected:
+        assert name in CLASS_OPTIONS
+
+    options = class_options("OLD-CLASS", "CSE-A", "", None)
+    assert options[: len(CLASS_OPTIONS)] == list(CLASS_OPTIONS)
+    assert "OLD-CLASS" in options
+    assert options.count("CSE-A") == 1
+
+
 
 def test_co2_monitoring_and_alert():
     assert db.co2_level(500)["key"] == "good"

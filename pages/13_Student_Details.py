@@ -12,7 +12,7 @@ import streamlit as st
 
 from auth import require_login
 from biometrics import read_face_bytes
-from config import absolute_from_relative
+from config import absolute_from_relative, class_options
 from database import (
     get_student,
     get_student_attendance_history,
@@ -157,7 +157,19 @@ if panel == "update":
             new_name = col_a.text_input("Name", value=student["name"])
             new_roll = col_b.text_input("Roll number", value=student["roll_number"])
             new_code = col_a.text_input("Student ID", value=student["student_code"] or "")
-            new_class = col_b.text_input("Class", value=student["class_name"])
+            current_class = student["class_name"] or ""
+            class_choices = class_options(current_class)
+            new_class = col_b.selectbox(
+                "Class",
+                class_choices,
+                index=(
+                    class_choices.index(current_class)
+                    if current_class in class_choices
+                    else 0
+                ),
+                accept_new_options=True,
+                help="Pick a class from the list or type a new one.",
+            )
             saved = st.form_submit_button("Save changes")
         if saved:
             try:

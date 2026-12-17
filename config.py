@@ -38,6 +38,28 @@ TOTP_ISSUER = "ClassroomFaceAttendance"
 APP_VERSION = "1.0.0"
 APP_BUILD = "2026-12-09"
 
+# Suggested classes shown in the Class dropdowns. Users can still type a
+# different class name, and any class already in the database is kept.
+CLASS_OPTIONS = (
+    "CSE-ICSB",
+    "CSE-A",
+    "CSE-B",
+    "CSE-AIML",
+    "MECH",
+    "CIVIL",
+    "BIOTECHNOLOGY",
+)
+
+
+def class_options(*extra: str) -> list[str]:
+    """Return the standard classes plus any extra/existing class names."""
+    options = list(CLASS_OPTIONS)
+    for name in extra:
+        clean = name.strip() if isinstance(name, str) else ""
+        if clean and clean not in options:
+            options.append(clean)
+    return options
+
 # Optional email delivery for parent notifications (blank = in-app only).
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
