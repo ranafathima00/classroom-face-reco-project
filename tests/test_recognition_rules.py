@@ -57,13 +57,13 @@ def test_strong_match_is_accepted_even_when_runner_up_is_close():
 
 
 def test_live_range_strong_match_needs_small_gap():
-    # Real live frames often score ~60-68 with a modest gap to runner-up.
-    accepted = _decide(best=63.0, second=71.0, strong=70.0, strong_margin=6.0)
+    # Real live frames often score ~55-75 with a modest gap to runner-up.
+    accepted = _decide(best=73.8, second=77.5, strong=78.0, strong_margin=3.0)
     assert accepted["known"] is True
     assert accepted["ambiguous"] is False
 
-    # Same confidence but the runner-up is too close: stay Unknown.
-    rejected = _decide(best=63.0, second=66.0, strong=70.0, strong_margin=6.0)
+    # Same confidence but a true near-tie: stay Unknown.
+    rejected = _decide(best=73.8, second=75.0, strong=78.0, strong_margin=3.0)
     assert rejected["known"] is False
     assert rejected["ambiguous"] is True
 
