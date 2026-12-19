@@ -119,12 +119,17 @@ LBPH_MARGIN = float(os.environ.get("LBPH_MARGIN", "14"))
 # below this value) a clear match is accepted without needing the full margin,
 # because live webcam frames always leave a nearby second place. Set to 0 to
 # disable the bypass.
-LBPH_STRONG_MATCH = float(os.environ.get("LBPH_STRONG_MATCH", "50"))
+# Raised to 70 (from 50) after live testing with 11 registered students: real
+# webcam frames score ~58-67 and were being rejected as ambiguous even though
+# the same students match cleanly on stored photos. The strong-margin guard
+# below still blocks near-ties.
+LBPH_STRONG_MATCH = float(os.environ.get("LBPH_STRONG_MATCH", "70"))
 
 # Even a strong match must be separated from the runner-up by at least this
 # much confidence. This stops a near-perfect tie (e.g. 49.0 vs 49.4) from being
 # accepted just because both numbers are low. Set to 0 to allow exact ties.
-LBPH_STRONG_MARGIN = float(os.environ.get("LBPH_STRONG_MARGIN", "2"))
+# Kept at 6 so a real best-match can win, but close look-alikes remain Unknown.
+LBPH_STRONG_MARGIN = float(os.environ.get("LBPH_STRONG_MARGIN", "6"))
 
 # "Left early" detection: once a missing student's exit alert is this many
 # extra minutes old, they are marked Left Early (class end does it too).

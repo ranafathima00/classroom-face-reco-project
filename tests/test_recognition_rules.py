@@ -48,11 +48,24 @@ def _decide(
 # classify_match: strong / ambiguous / unknown / clear
 # ---------------------------------------------------------------------------
 def test_strong_match_is_accepted_even_when_runner_up_is_close():
-    # Best is a very strong match; second student is only 3 points behind.
-    decision = _decide(best=20.0, second=23.0, margin=12.0, strong=50.0)
+    # Best is a very strong match; second student is behind but within the
+    # normal margin. A small but real gap is enough for a strong match.
+    decision = _decide(best=20.0, second=27.0, margin=12.0, strong=50.0, strong_margin=2.0)
     assert decision["known"] is True
     assert decision["ambiguous"] is False
     assert decision["reason"].startswith("accepted (strong")
+
+
+def test_live_range_strong_match_needs_small_gap():
+    # Real live frames often score ~60-68 with a modest gap to runner-up.
+    accepted = _decide(best=63.0, second=71.0, strong=70.0, strong_margin=6.0)
+    assert accepted["known"] is True
+    assert accepted["ambiguous"] is False
+
+    # Same confidence but the runner-up is too close: stay Unknown.
+    rejected = _decide(best=63.0, second=66.0, strong=70.0, strong_margin=6.0)
+    assert rejected["known"] is False
+    assert rejected["ambiguous"] is True
 
 
 def test_strong_confidence_does_not_bypass_an_exact_tie():
