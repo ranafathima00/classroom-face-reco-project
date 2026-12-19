@@ -14,6 +14,7 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from alert_sound import play_beep
 from auth import require_login
 from database import log_recognition_results, log_unknown_face, push_notification
 from face_capture import FaceCapture, configured_camera_indices, probe_cameras
@@ -71,6 +72,7 @@ if mode == "Browser camera snapshot":
         unknown = [r for r in results if not r["known"]]
         if unknown:
             log_unknown_face(None, max(r["confidence"] for r in unknown))
+            play_beep()
 
         if not results:
             st.warning("No faces detected.")
@@ -150,6 +152,7 @@ else:
                 unknown = [r for r in sweep_results if not r["known"]]
                 if unknown:
                     log_unknown_face(None, max(r["confidence"] for r in unknown))
+                    play_beep()
                 for r in known:
                     sweep.append(
                         {
@@ -207,6 +210,11 @@ else:
                 if unknown:
                     # Recorded silently for the alert dashboard; never displayed.
                     log_unknown_face(None, max(r["confidence"] for r in unknown))
+                    now = time.time()
+                    last = st.session_state.get("_phase3_unknown_sound_at", 0.0)
+                    if now - last >= 10.0:
+                        st.session_state["_phase3_unknown_sound_at"] = now
+                        play_beep()
                 for r in results:
                     if not r["known"]:
                         continue

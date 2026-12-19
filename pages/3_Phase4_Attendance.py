@@ -14,6 +14,7 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from alert_sound import play_beep
 from auth import require_login
 from auto_attendance import apply_results, auto_end_due, default_session
 from config import class_options
@@ -120,6 +121,11 @@ def automatic_scan(cam_index: int) -> None:
         st.caption("No face detected in this frame.")
     if summary["unknown"]:
         st.warning(f"{summary['unknown']} unknown face(s) logged for review.")
+        now = time.time()
+        last = st.session_state.get("_phase4_auto_unknown_sound_at", 0.0)
+        if now - last >= 10.0:
+            st.session_state["_phase4_auto_unknown_sound_at"] = now
+            play_beep()
 
 ready, status = ensure_model()
 if ready:
@@ -314,6 +320,7 @@ if mode == "Browser camera snapshot":
             if log_unknown_face(active["id"], worst):
                 st.toast("Unknown face detected!", icon="🚨")
             st.warning(f"Unknown face detected ({len(unknown)}). The alert is on the dashboard.")
+            play_beep()
         messages = []
         for r in results:
             if not r["known"]:
@@ -385,6 +392,7 @@ else:
                     log_unknown_face(
                         active["id"], max(r["confidence"] for r in unknown)
                     )
+                    play_beep()
                 for r in sweep_results:
                     if not r["known"]:
                         continue
@@ -439,6 +447,11 @@ else:
                     worst = max(r["confidence"] for r in unknown)
                     if log_unknown_face(active["id"], worst):
                         msg_slot.warning("Unknown face detected and logged.")
+                    now = time.time()
+                    last = st.session_state.get("_phase4_unknown_sound_at", 0.0)
+                    if now - last >= 10.0:
+                        st.session_state["_phase4_unknown_sound_at"] = now
+                        play_beep()
                 first_this_frame = False
                 for r in results:
                     if not r["known"]:
