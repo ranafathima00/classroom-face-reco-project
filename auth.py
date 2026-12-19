@@ -19,6 +19,8 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
+from alert_sound import play_beep
+
 from pathlib import Path
 
 from database import (
@@ -371,9 +373,18 @@ def require_login(roles: list[str] | None = None):
         if active_emergencies:
             latest = list_emergency_alerts(active_only=True, limit=1)
             detail = ""
+            latest_id = active_emergencies
             if latest:
+                latest_id = latest[0]["id"]
                 detail = f" [{latest[0]['alert_type']}] {latest[0]['message']}"
             st.error(f"🚨 {active_emergencies} active emergency alert(s).{detail}")
+            # Play a sound once per emergency so it is noticeable, but don't
+            # keep beeping on every Streamlit rerun.
+            if st.session_state.get("_sounded_emergency_id") != latest_id:
+                st.session_state["_sounded_emergency_id"] = latest_id
+                play_beep(1400, 900)
+        else:
+            st.session_state.pop("_sounded_emergency_id", None)
         if user["role"] == "student":
             st.caption(
                 f"Signed in as **{user['username']}** (student). "

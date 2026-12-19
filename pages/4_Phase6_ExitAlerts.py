@@ -18,6 +18,7 @@ from datetime import datetime
 
 import streamlit as st
 
+from alert_sound import play_beep
 from attention import (
     AttentionMonitor,
     draw_attention,
@@ -55,16 +56,6 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 def now_str() -> str:
     return datetime.now().strftime(TIME_FORMAT)
-
-
-def play_beep():
-    # Server-side beep on Windows; safe no-op elsewhere.
-    try:
-        import winsound
-
-        winsound.Beep(1200, 700)
-    except Exception:
-        pass
 
 
 def remember(key: str, message: str, limit: int = 8) -> None:
