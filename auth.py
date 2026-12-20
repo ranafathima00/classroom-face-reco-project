@@ -274,10 +274,8 @@ def _password_screen() -> None:
     if notice:
         st.warning(notice)
 
-    if st.button("Quick sign in here."):
-        st.switch_page("pages/0_Student_Login.py")
-    if st.button("New student? Create your own login here."):
-        st.switch_page("pages/0_Student_Register.py")
+    if st.button("Student sign in / register here."):
+        st.switch_page("pages/0_Student_Access.py")
 
     password_tab, face_tab, fingerprint_tab = st.tabs(
         ["Password login", "Face login", "Fingerprint login"]
