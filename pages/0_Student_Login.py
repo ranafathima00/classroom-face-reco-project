@@ -1,7 +1,7 @@
-"""Student-only sign-in page.
+"""Quick sign-in page for students, teachers and admins.
 
-Students enter the username and password from their own account and go straight
-to their Student Dashboard. Admin/teacher accounts must use the main login page.
+Users enter their username and password and are taken to the dashboard for
+their role. Face and fingerprint login stay on the main login screen.
 """
 
 import streamlit as st
@@ -10,17 +10,26 @@ from auth import _client_context, _start_session
 from database import attempt_login, init_db
 
 
+STUDENT_PAGE = "pages/11_Student_Dashboard.py"
+STAFF_PAGE = "pages/6_Teacher_Dashboard.py"
+
+
 init_db()
 
-# Already signed in as a student? Skip the form.
+# Already signed in? Skip the form and open the right dashboard.
 _current_user = st.session_state.get("user")
-if _current_user and _current_user.get("role") == "student":
-    st.switch_page("pages/11_Student_Dashboard.py")
+if _current_user:
+    target = (
+        STUDENT_PAGE
+        if _current_user.get("role") == "student"
+        else STAFF_PAGE
+    )
+    st.switch_page(target)
 
-st.title("Student sign in")
+st.title("Sign in")
 st.caption(
-    "Enter the username and password for your student account. "
-    "Admin and teacher accounts should use the main login page."
+    "Students, teachers and admins can sign in here. "
+    "You will be taken to the right dashboard automatically."
 )
 
 with st.form("student_login_form"):
@@ -42,14 +51,9 @@ if submitted:
         status = result["status"]
 
         if status == "ok":
-            if result["user"]["role"] != "student":
-                st.error(
-                    "This page is only for student accounts. "
-                    "Use the main login page instead."
-                )
-            else:
-                _start_session(result["user"], result.get("suspicious", False))
-                st.switch_page("pages/11_Student_Dashboard.py")
+            role = result["user"]["role"]
+            _start_session(result["user"], result.get("suspicious", False))
+            st.switch_page(STUDENT_PAGE if role == "student" else STAFF_PAGE)
         elif status == "locked":
             st.error(
                 "Too many failed attempts. This account is locked until "
