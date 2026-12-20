@@ -36,7 +36,13 @@ from database import (
     sync_offline_queue,
 )
 from face_capture import FaceCapture, configured_camera_indices, probe_cameras
-from recognition import RecognitionError, draw_results, ensure_model, recognize_frame
+from recognition import (
+    RecognitionError,
+    draw_results,
+    ensure_model,
+    recognize_frame,
+    summarize_scan,
+)
 
 
 def pil_to_bgr(uploaded_file):
@@ -101,13 +107,25 @@ def automatic_scan(cam_index: int) -> None:
     finally:
         camera.stop()
 
-    summary = apply_results(live, results, username=user["username"])
+    confirm_state = st.session_state.setdefault("phase4_auto_confirm", {})
+    summary = apply_results(
+        live,
+        results,
+        username=user["username"],
+        confirmation_state=confirm_state,
+        required_consecutive=2,
+        block_multi_face=True,
+    )
     stamp = datetime.now().strftime("%H:%M:%S")
+    scan = summarize_scan(results)
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Faces", summary["total"])
     m2.metric("Recognised", summary["known"])
     m3.metric("Unknown", summary["unknown"])
     m4.metric("New marks", len(summary["new"]))
+    st.caption(f"Scan status: **{scan['state']}** — {scan['message']}")
+    if summary.get("blocked_reason"):
+        st.warning(summary["blocked_reason"])
     st.image(
         draw_results(frame, results),
         channels="BGR",
@@ -115,12 +133,15 @@ def automatic_scan(cam_index: int) -> None:
     )
     if summary["new"]:
         st.success("Marked: " + " | ".join(summary["new"]))
-    elif summary["known"]:
-        st.caption("Recognised students were already marked in this session.")
-    else:
-        st.caption("No face detected in this frame.")
+    elif scan["state"] == "confident_match" and not summary.get("blocked_reason"):
+        st.caption("Recognised student was already marked in this session.")
+    elif scan["state"] == "no_face":
+        st.info("No face detected. No student name is shown and attendance is not recorded.")
     if summary["unknown"]:
-        st.warning(f"{summary['unknown']} unknown face(s) logged for review.")
+        st.warning(f"{summary['unknown']} unknown/uncertain face(s) detected. Not marked as any student.")
+        for r in results:
+            if not r.get("known"):
+                st.caption(f"Rejected: {r.get('reason','unknown')} — {r.get('explanation','')}")
         now = time.time()
         last = st.session_state.get("_phase4_auto_unknown_sound_at", 0.0)
         if now - last >= 10.0:
@@ -309,39 +330,44 @@ if mode == "Browser camera snapshot":
         except RecognitionError as exc:
             st.error(str(exc))
             st.stop()
+        scan = summarize_scan(results)
         st.image(draw_results(frame, results), channels="BGR")
-        log_recognition_results(
-            active["id"], results, username=user["username"]
-        )
+        st.caption(f"Scan status: **{scan['state']}** — {scan['message']}")
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        confirm_state = st.session_state.setdefault("phase4_snapshot_confirm", {})
+        summary = apply_results(
+            active,
+            results,
+            username=user["username"],
+            confirmation_state=confirm_state,
+            required_consecutive=2,
+            block_multi_face=True,
+        )
+        if scan["state"] == "no_face":
+            st.warning("No face detected. No student name is shown and attendance is not recorded.")
+        if scan["state"] == "multiple_faces":
+            st.warning(scan["message"])
+        if summary.get("blocked_reason") and scan["state"] == "confident_match":
+            st.info(summary["blocked_reason"] + " Take one more clear snapshot to confirm.")
         unknown = [r for r in results if not r["known"]]
         if unknown:
-            worst = max(r["confidence"] for r in unknown)
-            if log_unknown_face(active["id"], worst):
-                st.toast("Unknown face detected!", icon="🚨")
-            st.warning(f"Unknown face detected ({len(unknown)}). The alert is on the dashboard.")
+            st.warning(f"Unknown/uncertain face(s) detected ({len(unknown)}). Not marked as any student.")
             play_beep()
-        messages = []
-        for r in results:
-            if not r["known"]:
-                continue
-            info = mark_seen(active["id"], r["roll_number"], now_str, int(active["late_limit_minutes"]), active["start_time"])
-            if info and info["first_time"]:
-                messages.append(f"{info['name']} ({info['roll_number']}): {info['status']} at {now_str}")
-        if messages:
-            st.success("Marked: " + " | ".join(messages))
+        if summary["new"]:
+            st.success("Marked: " + " | ".join(summary["new"]))
+        elif scan["state"] == "confident_match" and not summary.get("blocked_reason"):
+            st.caption("Recognised student was already marked in this session.")
         if results:
             with st.expander("Why these attendance decisions?"):
                 for r in results:
-                    decision = "Accepted" if r["known"] else "Rejected"
+                    decision = "Accepted (confident match)" if r["known"] else ("Rejected (ambiguous/low-confidence)" if r.get("ambiguous") else "Rejected (not enrolled/low-confidence)")
                     st.write(
                         f"**{r['name']}** — {decision} "
                         f"(confidence {r['confidence']}, threshold {r['threshold']}). "
-                        f"{r['explanation']}"
+                        f"{r.get('explanation', r.get('reason',''))}"
                     )
         else:
-            st.warning("No faces detected.")
-
+            st.info("No faces detected. Nothing was recorded.")
 else:
     camera_indices = configured_camera_indices()
     camera_labels = {f"Camera {index}": index for index in camera_indices}
@@ -379,35 +405,29 @@ else:
                 except RecognitionError as exc:
                     st.warning(f"Camera {index}: {exc}")
                     continue
+                scan = summarize_scan(sweep_results)
                 st.image(
                     draw_results(frame, sweep_results),
                     channels="BGR",
-                    caption=f"Camera {index}",
+                    caption=f"Camera {index} | {scan['state']}",
                 )
-                log_recognition_results(
-                    active["id"], sweep_results, username=user["username"]
+                st.caption(f"Camera {index}: {scan['message']}")
+                confirm_state = st.session_state.setdefault("phase4_sweep_confirm", {})
+                summary = apply_results(
+                    active,
+                    sweep_results,
+                    username=user["username"],
+                    confirmation_state=confirm_state,
+                    required_consecutive=2,
+                    block_multi_face=True,
                 )
+                if summary.get("blocked_reason"):
+                    st.warning(f"Camera {index}: {summary['blocked_reason']}")
                 unknown = [r for r in sweep_results if not r["known"]]
                 if unknown:
-                    log_unknown_face(
-                        active["id"], max(r["confidence"] for r in unknown)
-                    )
                     play_beep()
-                for r in sweep_results:
-                    if not r["known"]:
-                        continue
-                    info = mark_seen(
-                        active["id"],
-                        r["roll_number"],
-                        now_str,
-                        int(active["late_limit_minutes"]),
-                        active["start_time"],
-                    )
-                    if info and info["first_time"]:
-                        sweep_messages.append(
-                            f"Camera {index}: {info['name']} "
-                            f"({info['roll_number']}) {info['status']}"
-                        )
+                for msg in summary.get("new", []):
+                    sweep_messages.append(f"Camera {index}: {msg}")
             if sweep_messages:
                 st.success("Marked: " + " | ".join(sweep_messages))
             else:
@@ -439,33 +459,36 @@ else:
                     continue
                 read_failures = 0
                 results = recognize_frame(frame)
+                scan = summarize_scan(results)
                 annotated = cv2.cvtColor(draw_results(frame, results), cv2.COLOR_BGR2RGB)
-                frame_slot.image(annotated, channels="RGB", caption=f"Attendance frame {i}")
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                frame_slot.image(annotated, channels="RGB", caption=f"Attendance frame {i} | {scan['state']}")
+                confirm_state = st.session_state.setdefault("phase4_live_confirm", {})
+                summary = apply_results(
+                    active,
+                    results,
+                    username=user["username"],
+                    confirmation_state=confirm_state,
+                    required_consecutive=2,
+                    block_multi_face=True,
+                )
+                if summary.get("blocked_reason"):
+                    msg_slot.warning(summary["blocked_reason"])
                 unknown = [r for r in results if not r["known"]]
                 if unknown:
-                    worst = max(r["confidence"] for r in unknown)
-                    if log_unknown_face(active["id"], worst):
-                        msg_slot.warning("Unknown face detected and logged.")
                     now = time.time()
                     last = st.session_state.get("_phase4_unknown_sound_at", 0.0)
                     if now - last >= 10.0:
                         st.session_state["_phase4_unknown_sound_at"] = now
                         play_beep()
-                first_this_frame = False
-                for r in results:
-                    if not r["known"]:
-                        continue
-                    info = mark_seen(active["id"], r["roll_number"], now_str, int(active["late_limit_minutes"]), active["start_time"])
-                    if info and info["first_time"]:
-                        recent.append(f"{now_str} - {info['name']} ({info['roll_number']}) {info['status']}")
-                        first_this_frame = True
-                if first_this_frame:
-                    log_recognition_results(
-                        active["id"], results, username=user["username"]
-                    )
-                if recent:
+                if summary["new"]:
+                    recent.extend(summary["new"])
                     msg_slot.success("New entries:\n" + "\n".join(recent[-10:]))
+                elif recent:
+                    msg_slot.success("New entries:\n" + "\n".join(recent[-10:]))
+                elif scan["state"] == "no_face":
+                    msg_slot.info("No face detected. No student name is shown and attendance is not recorded.")
+                elif scan["state"] == "confident_match":
+                    msg_slot.info("Confident match seen. Waiting for a consecutive confirmation / already marked.")
                 time.sleep(0.10)
             msg_slot.info("Scan finished. You can run again.")
         except Exception as exc:

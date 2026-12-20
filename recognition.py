@@ -440,6 +440,54 @@ def classify_match(
     return {"known": True, "ambiguous": False, "reason": "accepted"}
 
 
+def summarize_scan(results: list[dict]) -> dict:
+    """Return clear UI-facing scan status.
+
+    States (separate on purpose):
+    - no_face: no face detected at all.
+    - confident_match: at least one confident enrolled-student match.
+    - not_enrolled: face detected but did not confidently match an enrolled student.
+    - ambiguous_or_low_confidence: face detected but match is ambiguous/too weak.
+    - multiple_faces: more than one face detected (attendance should not guess).
+    """
+    total = len(results)
+    confident = [r for r in results if r.get("status") == "confident_match" or r.get("known")]
+    ambiguous = [r for r in results if r.get("status") == "ambiguous_low_confidence" or (r.get("ambiguous") and not r.get("known"))]
+    not_enrolled = [r for r in results if not r.get("known") and r not in ambiguous]
+    if total == 0:
+        return {
+            "state": "no_face",
+            "message": "No face detected. No student name is shown and attendance is not recorded.",
+            "can_mark": False,
+        }
+    if total > 1:
+        return {
+            "state": "multiple_faces",
+            "message": "Multiple faces detected. Show one face at a time so the system does not mark the wrong student.",
+            "can_mark": False,
+        }
+    if confident:
+        r = confident[0]
+        return {
+            "state": "confident_match",
+            "message": f"Confident match: {r.get('name')} ({r.get('roll_number')}).",
+            "can_mark": True,
+        }
+    if ambiguous:
+        r = ambiguous[0]
+        return {
+            "state": "ambiguous_or_low_confidence",
+            "message": f"Face detected but match is ambiguous or low-confidence. Not marked. Reason: {r.get('reason','unknown')}.",
+            "can_mark": False,
+        }
+    r = not_enrolled[0] if not_enrolled else results[0]
+    return {
+        "state": "not_enrolled",
+        "message": f"Face detected but not enrolled / not a confident match. Not marked. Reason: {r.get('reason','unknown')}.",
+        "can_mark": False,
+    }
+
+
 def resolve_duplicate_faces(matches: list[dict]) -> list[dict]:
     """Stop one student from being assigned to two faces in the same frame.
 
@@ -557,15 +605,24 @@ def recognize_frame(frame):
             else:
                 explanation = (
                     f"Rejected because confidence {confidence:.0f} is above the "
-                    f"threshold {threshold:.0f}. Improve lighting or re-register "
-                    "photos."
+                    f"threshold {threshold:.0f}. The face was detected but did not "
+                    "confidently match an enrolled student. Improve lighting or "
+                    "re-register photos."
                 )
 
         if not known:
+            # Status is used by the UI to show separate outcomes.
+            if ambiguous:
+                status = "ambiguous_low_confidence"
+            elif student is None or (isinstance(reason, str) and "threshold" in reason):
+                status = "not_enrolled_or_low_confidence"
+            else:
+                status = "not_enrolled_or_low_confidence"
             matches.append(
                 {
                     "known": False,
                     "ambiguous": ambiguous,
+                    "status": status,
                     "label": "Unknown",
                     "name": "Unknown",
                     "roll_number": "-",
@@ -583,6 +640,7 @@ def recognize_frame(frame):
                 {
                     "known": True,
                     "ambiguous": False,
+                    "status": "confident_match",
                     "label": student["name"],
                     "name": student["name"],
                     "roll_number": student["roll_number"],

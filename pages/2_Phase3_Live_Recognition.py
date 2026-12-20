@@ -18,7 +18,13 @@ from alert_sound import play_beep
 from auth import require_login
 from database import log_recognition_results, log_unknown_face, push_notification
 from face_capture import FaceCapture, configured_camera_indices, probe_cameras
-from recognition import RecognitionError, draw_results, ensure_model, recognize_frame
+from recognition import (
+    RecognitionError,
+    draw_results,
+    ensure_model,
+    recognize_frame,
+    summarize_scan,
+)
 
 
 def pil_to_bgr(uploaded_file):
@@ -203,7 +209,9 @@ else:
                 visible = [r for r in results if r["known"]]
                 annotated = draw_results(frame, visible)
                 annotated = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                frame_slot.image(annotated, channels="RGB", caption=f"Live frame {frame_no}")
+                scan = summarize_scan(results)
+                frame_slot.image(annotated, channels="RGB", caption=f"Live frame {frame_no} | {scan['state']}")
+                info_slot.caption(f"Scan status: {scan['message']}")
 
                 now = time.strftime("%H:%M:%S")
                 unknown = [r for r in results if not r["known"]]

@@ -849,6 +849,21 @@ stays the same. Each row below says where to see it.
 
 ---
 
+## 5j. Recognition safety & scan tuning (Project Guide)
+
+These rules are intentional; do **not** loosen them just to get more matches.
+
+- **Model loading / speed:** the face detector and LBPH model are loaded once and reused (cached). Scans run sequentially (no overlapping recognition jobs). Automatic attendance scans one frame every ~2 seconds (`run_every=2`) to keep the page responsive.
+- **No face = no mark:** if no face is detected, the system shows "No face detected" and records nothing.
+- **Separate outcomes shown in UI:** `No face detected`, `Face detected but not enrolled / not a confident match`, `Ambiguous or low-confidence match`, and `Confident match`.
+- **Match decision (calibrated, not closest-name):** a face is accepted only when LBPH confidence is within `LBPH_CONFIDENCE_MAX` (default 90, lower is better) and the best student is clearly ahead of the runner-up (`LBPH_MARGIN` / `LBPH_STRONG_MARGIN`). Near-ties are rejected as ambiguous. The system never picks a student just because they are the closest descriptor.
+- **Consecutive confirmation:** for attendance marking, the same confident identity must be seen in 2 consecutive scans before it is marked (prevents flicker/unstable matches). Each student is still marked only once per session.
+- **Multiple faces during attendance scan:** if more than one face is in the frame, attendance is not guessed/marked; the UI asks to show one face at a time. (Live recognition can still display detected faces, but marking is blocked.)
+- **Unknown faces:** "Unknown face" is logged only when a face was actually detected but did not confidently match an enrolled student. Unknown photos/descriptors are not saved as student data.
+- **Manual correction:** teachers/admins can still correct attendance manually from the attendance/report pages.
+
+If real webcam matches are missed, improve lighting/camera distance and re-register clear face photos before changing thresholds.
+
 ## 6. Common errors and fixes
 
 | Error |Fix|
