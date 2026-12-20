@@ -274,6 +274,11 @@ def _password_screen() -> None:
     if notice:
         st.warning(notice)
 
+    st.page_link(
+        "pages/0_Student_Register.py",
+        label="New student? Create your own login here.",
+    )
+
     password_tab, face_tab, fingerprint_tab = st.tabs(
         ["Password login", "Face login", "Fingerprint login"]
     )
