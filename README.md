@@ -32,7 +32,7 @@ is a website-style landing page with a real classroom photo, a four-step
 workflow, platform cards, a privacy band and a multi-column footer. The same
 theme is injected into every page.
 
-> Demo login: `admin` / `admin123`. Change it before sharing the laptop.
+> Login: username `admin`; the password is set by the project owner. Change any default password before sharing the laptop or exposing the app online.
 >
 > Default data store: SQLite at `data/attendance.db`. MySQL support is prepared
 > but not required for the demo.
@@ -141,7 +141,7 @@ $env:PYTHONPATH = (Get-Location).Path
 .\.venv\Scripts\python.exe pwa_app.py
 ```
 
-Open `http://localhost:8501` and sign in with `admin` / `admin123`.
+Open `http://localhost:8501` and sign in with username `admin` and the password set by the project owner.
 
 Use `localhost` (not `127.0.0.1`) if you want **fingerprint (Windows Hello)**
 login, because browsers only allow WebAuthn on localhost. Password and face
@@ -573,7 +573,7 @@ New pages in the sidebar:
 - **Student Dashboard** - personal attendance portal for a student account (see
   section 5f). Teachers/admins can preview any student from the same page.
 
-**Login:** the first run creates `admin / admin123`. All pages require login.
+**Login:** the first run creates `admin` with a setup password. All pages require login. Change the password before internet or shared use.
 Change the default password by creating a new admin account, then deleting the
 default one. Accounts are stored hashed (PBKDF2) in the `users` table. Roles are
 `admin`, `teacher` and `student`; student accounts are linked to a student
@@ -879,7 +879,7 @@ If real webcam matches are missed, improve lighting/camera distance and re-regis
 | Students skipped while training | Their photo files were deleted. Re-register those students. |
 | Wrong name shown for a face | Rebuild the model, lower `LBPH_CONFIDENCE_MAX`, raise `LBPH_MARGIN`, and register 10 photos per student (front, slight left, slight right, glasses on/off). Run `check_model.py` to see confusion. |
 | `Tkinter not found` | Reinstall Python with the optional `tcl/tk` component checked. |
-| Login says wrong username/password | Open `http://localhost:8501`, use `admin` / `admin123`, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
+| Login says wrong username/password | Open `http://localhost:8501`, use username `admin` and the project owner's password, press Ctrl+F5. Still failing? Run `.\.venv\Scripts\python.exe reset_login.py` to reset the admin account. |
 | Login page keeps coming back | You are probably on an old tab/server. Close the tab, stop extra Python windows, then run `RUN_BROWSER.bat` again. |
 | `ClassroomAttendanceLauncher.exe` is blocked | Windows Smart App Control / Application Control blocks unsigned EXEs. Double-click `RUN_APP.bat` instead, or allow the EXE in Windows Security. |
 | New design still not showing | Close the installed PWA window, open `http://localhost:8501` and press **Ctrl+F5**. The header pill should read **V1.0.0 · LOCAL-FIRST** and the footer should show `Build 1.0.0 · 2026-12-09`. If not, an old server is still on port 8501; stop it and restart. |

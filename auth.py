@@ -7,9 +7,11 @@ Security features (Phase 7):
 - Optional TOTP two-factor authentication (Google Authenticator / Authy). Enable
   it on the **Security** page once you are signed in.
 
-Default first-run account:
+First-run account:
     username: admin
-    password: admin123
+    password: chosen by the project owner during setup
+
+The default demo password must be changed before the app is exposed online.
 """
 
 import secrets
@@ -265,7 +267,7 @@ def _password_screen() -> None:
     st.caption(
         "Open **http://localhost:8501** for fingerprint login. "
         "Password and face login also work on `127.0.0.1`. "
-        "First run account: **admin / admin123**. "
+        "Ask the project owner for the admin password. "
         "If the page looks stale, press **Ctrl+F5**."
     )
     notice = st.session_state.pop("login_notice", "")
@@ -311,8 +313,9 @@ def _password_screen() -> None:
                     f" {left} attempt(s) left before a temporary lock." if left else ""
                 )
                 st.error(
-                    "Wrong username or password. Use **admin / admin123**, "
-                    "or run `reset_login.py` in the project folder to reset it."
+                    "Wrong username or password. Ask the project owner for the "
+                    "admin password, or run `reset_login.py` in the project "
+                    "folder to reset it."
                     + extra
                 )
 
